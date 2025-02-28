@@ -21,6 +21,7 @@ model Usuario {
   role           Role          @default(CONTRIBUINTE)
   contribuinte   Contribuinte? @relation(fields: [contribuinteId], references: [id])
   contribuinteId Int?          @unique // Adicionando a referência para o Contribuinte, mas tornando opcional
+  refresh_token  String?
 }
 
 enum Role {
@@ -34,18 +35,18 @@ model Contribuinte {
   nome                String
   razao_social        String   @unique
   cnpj_cpf            String   @unique
-  logadouro           String
-  numero_casa         String
-  complemento         String
-  bairro              String
-  cep                 String
-  telefone_comercial  String
-  telefone_celular    String
-  uf                  String
-  municipio           String
-  inscricao_municipal String
-  pis_pasep_nit       String
-  faturamento         String // Talvez não seja usado futuramente
-  tipo_recolhimento   String // Talvez não seja usado futuramente
+  logadouro           String? // Tornando opcional
+  numero_casa         String?
+  complemento         String?
+  bairro              String?
+  cep                 String?
+  telefone_comercial  String?
+  telefone_celular    String?
+  uf                  String?
+  municipio           String?
+  inscricao_municipal String?
+  pis_pasep_nit       String?
+  faturamento         String? // Caso não precise agora, tornar opcional
+  tipo_recolhimento   String? // Caso não precise agora, tornar opcional
   Usuario             Usuario? @relation()
 }

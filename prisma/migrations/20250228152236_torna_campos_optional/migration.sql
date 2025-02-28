@@ -1,0 +1,14 @@
+-- AlterTable
+ALTER TABLE "Contribuinte" ALTER COLUMN "logadouro" DROP NOT NULL,
+ALTER COLUMN "numero_casa" DROP NOT NULL,
+ALTER COLUMN "complemento" DROP NOT NULL,
+ALTER COLUMN "bairro" DROP NOT NULL,
+ALTER COLUMN "cep" DROP NOT NULL,
+ALTER COLUMN "telefone_comercial" DROP NOT NULL,
+ALTER COLUMN "telefone_celular" DROP NOT NULL,
+ALTER COLUMN "uf" DROP NOT NULL,
+ALTER COLUMN "municipio" DROP NOT NULL,
+ALTER COLUMN "inscricao_municipal" DROP NOT NULL,
+ALTER COLUMN "pis_pasep_nit" DROP NOT NULL,
+ALTER COLUMN "faturamento" DROP NOT NULL,
+ALTER COLUMN "tipo_recolhimento" DROP NOT NULL;

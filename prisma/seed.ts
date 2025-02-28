@@ -1,5 +1,5 @@
 import { PrismaClient, Role } from '@prisma/client';
-import * as bcrypt from 'bcrypt';
+import * as bcrypt from 'bcryptjs';
 import 'dotenv/config';
 
 const prisma = new PrismaClient();
@@ -23,6 +23,7 @@ async function main() {
       data: {
         email,
         senha: hashedPassword,
+        e_contribuinte: false,
         role: Role.ADMIN,
       },
     });
