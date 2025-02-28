@@ -10,7 +10,6 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import { Usuario } from '@prisma/client';
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
@@ -22,10 +21,7 @@ import { RolesGuard } from './guards/role.guard';
 
 @Controller('auth')
 export class AuthController {
-  constructor(
-    private readonly jwtService: JwtService,
-    private readonly authService: AuthService,
-  ) {}
+  constructor(private readonly authService: AuthService) {}
 
   @Post('login')
   @IsPublic() // Isso deve garantir que a rota não precise de autenticação
@@ -47,8 +43,8 @@ export class AuthController {
   async logout(
     @Req() request: Request & { usuario?: Usuario },
     @Res({ passthrough: true }) res: Response,
-    @Body() deviceId: string,
   ) {
+    const deviceId = request.cookies['device_id'];
     const usuarioId = request.usuario?.id;
     console.log(usuarioId);
 
@@ -77,14 +73,11 @@ export class AuthController {
   @UseGuards(RefreshTokenGuard) // Se necessário, pode usar um guard
   async refreshToken(@Req() request: Request) {
     const refreshToken = request.cookies['refresh_token'];
+    const deviceId = request.cookies['device_id'];
 
     if (!refreshToken) {
       throw new BadRequestException('Refresh Token não fornecido');
     }
-
-    // Obtemos o deviceId do banco com o refresh token
-    const { deviceId } =
-      await this.authService.getDeviceIdByRefreshToken(refreshToken);
 
     if (!deviceId) {
       throw new BadRequestException(

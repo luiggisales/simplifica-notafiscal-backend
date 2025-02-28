@@ -20,32 +20,27 @@ export class RefreshTokenGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
     const refreshToken = request.cookies?.['refresh_token'] ?? null;
-    const deviceId = request.body?.deviceId ?? null; // Pegando o deviceId do corpo
+    const deviceId = request.cookies?.['device_id'] ?? null; // Pega o deviceId dos cookies
 
     if (!refreshToken) {
-      console.log('Refresh Token não fornecido');
       throw new UnauthorizedException('Refresh Token não fornecido.');
     }
 
     if (!deviceId) {
-      console.log('Device ID não fornecido');
       throw new UnauthorizedException('Device ID não fornecido.');
     }
 
     try {
       // Verifica o refresh token
       const payload = this.jwtService.verify(refreshToken);
-      console.log('Payload do Refresh Token:', payload);
 
       if (!payload?.id) {
-        console.log('Refresh Token inválido ou expirado.');
         throw new UnauthorizedException('Refresh Token inválido ou expirado.');
       }
 
       const dbUser = await this.usuarioService.findOne(payload.id);
 
       if (!dbUser?.refresh_token) {
-        console.log('Usuário não possui um Refresh Token.');
         throw new UnauthorizedException('Usuário não possui um Refresh Token.');
       }
 
@@ -58,7 +53,6 @@ export class RefreshTokenGuard implements CanActivate {
       });
 
       if (!tokenInDb) {
-        console.log('Refresh Token não corresponde ao dispositivo.');
         throw new UnauthorizedException(
           'Refresh Token não corresponde ao dispositivo.',
         );
@@ -69,10 +63,8 @@ export class RefreshTokenGuard implements CanActivate {
         refreshToken,
         dbUser.refresh_token,
       );
-      console.log('Comparação do token no banco:', isTokenValid);
 
       if (!isTokenValid) {
-        console.log('Refresh Token inválido');
         throw new UnauthorizedException('Refresh Token inválido.');
       }
 

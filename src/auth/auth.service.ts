@@ -86,7 +86,15 @@ export class AuthService {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'strict',
-      // path: '/auth/refresh-token',
+      path: '/auth/refresh-token',
+      maxAge: 7 * 24 * 60 * 60 * 1000, // Expiração do cookie de 7 dias
+    });
+
+    // Define o cookie HTTP-Only para o deviceId (novo cookie)
+    res.cookie('device_id', deviceId, {
+      httpOnly: true, // Impede acesso ao cookie via JavaScript
+      secure: process.env.NODE_ENV === 'production', // Só envia o cookie via HTTPS
+      sameSite: 'Strict', // Impede que o cookie seja enviado em requisições de outros sites
       maxAge: 7 * 24 * 60 * 60 * 1000, // Expiração do cookie de 7 dias
     });
 
