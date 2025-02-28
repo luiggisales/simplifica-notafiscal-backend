@@ -1,0 +1,36 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { PassportStrategy } from '@nestjs/passport';
+import { ExtractJwt, Strategy } from 'passport-jwt';
+import { PrismaService } from '../../prisma/prisma.service'; // Caso esteja utilizando Prisma
+
+// Interface para o payload do JWT
+export interface JwtPayload {
+  id: number;
+  email: string;
+  role: string;
+  contribuinteId?: number;
+  e_contribuinte?: boolean;
+  iat?: number;
+  exp?: number;
+}
+
+@Injectable()
+export class JwtStrategy extends PassportStrategy(Strategy) {
+  constructor(private prisma: PrismaService) {
+    super({
+      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(), // Extrai o token do cabeçalho Authorization
+      secretOrKey: process.env.JWT_SECRET || 'defaultSecretKey', // Define a chave secreta, se não estiver definida no .env, usa uma chave padrão
+    });
+  }
+
+  // Valida o payload do JWT e retorna o usuário se ele existir
+  async validate(payload: JwtPayload) {
+    const user = await this.prisma.usuario.findUnique({
+      where: { id: payload.id },
+    });
+    if (!user) {
+      throw new BadRequestException('Usuário não encontrado');
+    }
+    return user; // Retorna o usuário para ser utilizado nas rotas protegidas
+  }
+}
