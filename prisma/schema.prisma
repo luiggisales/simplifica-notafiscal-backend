@@ -1,0 +1,51 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Usuario {
+  id             Int           @id @default(autoincrement())
+  email          String        @unique
+  senha          String
+  e_contribuinte Boolean       @default(true)
+  role           Role          @default(CONTRIBUINTE)
+  contribuinte   Contribuinte? @relation(fields: [contribuinteId], references: [id])
+  contribuinteId Int?          @unique // Adicionando a referência para o Contribuinte, mas tornando opcional
+}
+
+enum Role {
+  ADMIN
+  GESTOR
+  CONTRIBUINTE
+}
+
+model Contribuinte {
+  id                  Int      @id @default(autoincrement())
+  nome                String
+  razao_social        String   @unique
+  cnpj_cpf            String   @unique
+  logadouro           String
+  numero_casa         String
+  complemento         String
+  bairro              String
+  cep                 String
+  telefone_comercial  String
+  telefone_celular    String
+  uf                  String
+  municipio           String
+  inscricao_municipal String
+  pis_pasep_nit       String
+  faturamento         String // Talvez não seja usado futuramente
+  tipo_recolhimento   String // Talvez não seja usado futuramente
+  Usuario             Usuario? @relation()
+}
