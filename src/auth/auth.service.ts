@@ -3,15 +3,15 @@ import {
   BadRequestException,
   HttpStatus,
   Injectable,
-  Req,
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Usuario } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { Request, Response } from 'express';
+import { Response } from 'express';
 import { UsuarioService } from 'src/models/usuario/usuario.service';
+import { PrismaService } from 'src/prisma/prisma.service';
 import { LoginRequestBody } from './dto/login.dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 
@@ -20,13 +20,14 @@ export class AuthService {
   constructor(
     private readonly jwtService: JwtService,
     private readonly usuarioService: UsuarioService,
+    private readonly prisma: PrismaService,
   ) {}
 
   // Método de login
   async login(@Res({ passthrough: true }) res, loginDto: LoginRequestBody) {
-    const { email, senha } = loginDto;
+    const { email, senha, deviceId } = loginDto;
 
-    // Aqui, o UsersService vai verificar as credenciais e retornar o usuário
+    // Verifica as credenciais do usuário
     const usuario = await this.usuarioService.validateUserCredentials(
       email,
       senha,
@@ -36,8 +37,10 @@ export class AuthService {
       throw new BadRequestException('Credenciais inválidas');
     }
 
+    // Gera o access token para o usuário
     const accessToken = await this.generateToken(usuario);
 
+    // Payload do JWT com as informações necessárias
     const payload: JwtPayload = {
       id: usuario.id,
       email: usuario.email,
@@ -46,24 +49,48 @@ export class AuthService {
       contribuinteId: Number(usuario.contribuinteId) || undefined,
     };
 
+    // Gera o refresh token com base no payload
     const refreshToken = await this.jwtService.signAsync(payload, {
-      expiresIn: '7d',
+      expiresIn: '7d', // Expiração de 7 dias para o refresh token
     });
 
+    // Cria o hash do refresh token para armazenamento seguro
     const hashedRefreshToken = await bcrypt.hash(refreshToken, 10);
+
+    // Atualiza o refresh token no banco de dados do usuário
     await this.usuarioService.updateRefrechToken(
       usuario.id,
       hashedRefreshToken,
     );
 
-    // Define o cookie HTTP-Only
+    // Associa o refresh token ao dispositivo específico
+    await this.prisma.refreshToken.upsert({
+      where: {
+        deviceId_usuarioId: {
+          deviceId: deviceId,
+          usuarioId: usuario.id,
+        },
+      },
+      update: {
+        token: refreshToken,
+      },
+      create: {
+        token: refreshToken,
+        deviceId: deviceId,
+        usuarioId: usuario.id,
+      },
+    });
+
+    // Define o cookie HTTP-Only para o refresh token
     res.cookie('refresh_token', refreshToken, {
-      httpOnly: true, // Impede acesso ao cookie via JavaScript
-      secure: process.env.NODE_ENV === 'production', // Só envia o cookie via HTTPS
-      sameSite: 'Strict', // Evita que o cookie seja enviado em requisições de outros sites
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      // path: '/auth/refresh-token',
       maxAge: 7 * 24 * 60 * 60 * 1000, // Expiração do cookie de 7 dias
     });
 
+    // Retorna a resposta para o cliente com os dados de autenticação
     return {
       status: HttpStatus.OK,
       message: 'Login efetuado com sucesso',
@@ -72,25 +99,50 @@ export class AuthService {
         email: usuario.email,
         e_contribuinte: usuario.e_contribuinte,
         role: usuario.role,
-        token: accessToken,
-        refreshToken,
+        token: accessToken, // Access token gerado
+        refreshToken, // Refresh token gerado
       },
     };
   }
 
   // Método de logout
-  async logout(usuarioId: number, @Res({ passthrough: true }) res: Response) {
-    // Busca o usuário para ver se o token está salvo
+  async logout(
+    usuarioId: number,
+    deviceId: string | null, // Se null, desloga de todos os dispositivos
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const usuario = await this.usuarioService.findOne(usuarioId);
 
-    if (!usuario || !usuario.refresh_token) {
-      throw new UnauthorizedException('Usuário já está deslogado');
+    if (!usuario) {
+      throw new UnauthorizedException('Usuário não encontrado');
     }
 
-    // Remove o refresh token do banco
+    if (deviceId) {
+      // Remove refresh tokens de um dispositivo específico
+      await this.prisma.refreshToken.deleteMany({
+        where: {
+          usuarioId: usuarioId,
+          deviceId: deviceId,
+        },
+      });
+    } else {
+      // Remove todos os refresh tokens associados ao usuário (logout global)
+      await this.prisma.refreshToken.deleteMany({
+        where: {
+          usuarioId: usuarioId,
+        },
+      });
+    }
+
+    // Remove o refresh token do banco de dados do usuário (caso você queira limpar o campo do usuário também)
     await this.usuarioService.updateRefrechToken(usuarioId, null);
 
-    console.log('Logout bem-sucedido para o usuário:', usuarioId);
+    // Limpa o cookie HTTP-Only
+    res.clearCookie('refresh_token', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+    });
 
     return {
       status: HttpStatus.OK,
@@ -140,66 +192,81 @@ export class AuthService {
       // Decodifica o refresh token
       const payload = await this.jwtService.verifyAsync(refreshToken);
 
-      // Busca o usuário e verifica se ele tem o refresh token correspondente
+      // Verifica se o usuário existe e tem o refresh token válido
       const usuario = await this.usuarioService.findOne(payload.id);
-
-      // Se o usuário ou o token não for encontrado, lança uma exceção única
       if (
-        !usuario?.refresh_token ||
+        !usuario ||
+        !usuario.refresh_token ||
         !(await bcrypt.compare(refreshToken, usuario.refresh_token))
       ) {
-        throw new BadRequestException('Refresh Token inválido');
+        throw new UnauthorizedException('Refresh Token inválido');
       }
 
-      // Gera novo access token
+      // Gera um novo access token
       const newAccessToken = await this.generateToken(usuario);
 
       return {
         accessToken: newAccessToken,
       };
     } catch (error) {
-      // Lança uma exceção única no caso de erro
-      throw new BadRequestException('Refresh Token inválido');
+      throw new UnauthorizedException('Refresh Token inválido ou expirado');
     }
   }
 
-  async getUserByRefreshToken(refreshToken: string) {
-    const hashedRefreshToken = await bcrypt.hash(refreshToken, 10); // Hash do token recebido
-    return await this.usuarioService.findOneByRefreshToken(hashedRefreshToken);
+  async refreshToken(refreshToken: string, deviceId: string) {
+    try {
+      // Verifique se o refresh token corresponde ao dispositivo
+      const tokenInDB = await this.prisma.refreshToken.findFirst({
+        where: {
+          token: refreshToken,
+          deviceId: deviceId,
+        },
+      });
+
+      if (!tokenInDB) {
+        throw new UnauthorizedException(
+          'Refresh token não encontrado ou inválido para este dispositivo',
+        );
+      }
+
+      // Decodifica o refresh token e gera um novo access token
+      const newRefreshToken = await this.generateRefreshToken(refreshToken);
+
+      // Retorne o novo refresh token e access token
+      return {
+        accessToken: newRefreshToken.accessToken,
+      };
+    } catch (error) {
+      throw new UnauthorizedException('Erro ao gerar refresh token');
+    }
   }
 
-  async refreshToken(@Req() request: Request, @Res() response: Response) {
-    const refreshToken = request.cookies['refresh_token'];
+  // Método para obter o Device ID associado ao Refresh Token
+  async getDeviceIdByRefreshToken(refreshToken: string) {
+    try {
+      // Aqui declaramos explicitamente o tipo de retorno da consulta
+      const tokenInDB = await this.prisma.refreshToken.findFirst({
+        where: {
+          token: refreshToken, // Verifica se o token corresponde
+        },
+      });
 
-    if (!refreshToken) {
-      throw new BadRequestException('Refresh Token não fornecido');
+      // Se não encontrar o refresh token no banco de dados
+      if (!tokenInDB) {
+        throw new BadRequestException(
+          'Refresh Token não encontrado no banco de dados',
+        );
+      }
+
+      // Retorna o deviceId associado ao refresh token
+
+      return {
+        deviceId: tokenInDB.deviceId,
+      };
+    } catch (error) {
+      throw new BadRequestException(
+        'Erro ao buscar o deviceId para o refresh token',
+      );
     }
-
-    // Validação do refresh token no banco
-    const usuario = await this.getUserByRefreshToken(refreshToken);
-    if (!usuario) {
-      throw new BadRequestException('Refresh Token inválido ou expirado');
-    }
-
-    // Gere um novo refresh token e access token
-    const accessToken = await this.generateToken(usuario);
-    const newRefreshToken = await this.generateRefreshToken(refreshToken);
-
-    // Armazene o novo refresh token no banco de dados de forma segura
-    await this.usuarioService.updateRefreshToken(
-      usuario.id,
-      newRefreshToken.accessToken,
-    );
-
-    // Enviar o novo refresh token no cookie HttpOnly
-    response.cookie('refresh_token', newRefreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production', // Só envia via HTTPS em produção
-      maxAge: 60 * 60 * 24 * 7 * 1000, // 7 dias
-    });
-
-    return {
-      token: accessToken,
-    };
   }
 }

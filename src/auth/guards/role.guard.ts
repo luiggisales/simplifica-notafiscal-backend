@@ -5,7 +5,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { Usuario } from '@prisma/client';
+import { Usuario } from '@prisma/client';
 import { UsuarioService } from 'src/models/usuario/usuario.service';
 
 interface AuthRequest extends Request {
@@ -23,21 +23,23 @@ export class RolesGuard implements CanActivate {
     const roles = this.reflector.get<string[]>('roles', context.getHandler());
     const request = context.switchToHttp().getRequest<AuthRequest>();
 
-    if (request?.usuario) {
-      const { id } = request.usuario;
-
-      const usuario = await this.usuarioService.findOne(id);
-
-      if (usuario && roles.includes(usuario?.role)) {
-        // Aqui foi garantido que 'user' existe
-        return true;
-      }
-
-      throw new ForbiddenException(
-        'Acesso Negado: Você não tem permissões suficientes para acessar este recurso.',
-      );
+    if (!request?.usuario) {
+      throw new ForbiddenException('Acesso Negado: Usuário não autenticado.');
     }
 
-    throw new ForbiddenException('Acesso Negado: Usuário não autenticado.');
+    const { id } = request.usuario;
+    const usuario = await this.usuarioService.findOne(id);
+
+    if (!usuario) {
+      throw new ForbiddenException('Acesso Negado: Usuário não encontrado.');
+    }
+
+    if (roles.includes(usuario.role)) {
+      return true;
+    }
+
+    throw new ForbiddenException(
+      'Acesso Negado: Você não tem permissões suficientes para acessar este recurso.',
+    );
   }
 }

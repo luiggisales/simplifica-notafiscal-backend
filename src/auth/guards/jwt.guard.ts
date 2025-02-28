@@ -32,14 +32,9 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     const canActivatePromise = canActivate as Promise<boolean>;
 
     return canActivatePromise.catch((error) => {
-      if (error instanceof Error) {
-        throw new UnauthorizedException(
-          'Acesso Negado: Token inválido ou expirado.',
-        );
-      }
-
+      console.error('Erro na verificação do token JWT:', error);
       throw new UnauthorizedException(
-        'Acesso Negado: Você não está autenticado.',
+        'Acesso Negado: Token inválido ou expirado.',
       );
     });
   }

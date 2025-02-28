@@ -14,20 +14,32 @@ datasource db {
 }
 
 model Usuario {
-  id             Int           @id @default(autoincrement())
-  email          String        @unique
+  id             Int            @id @default(autoincrement())
+  email          String         @unique
   senha          String
-  e_contribuinte Boolean       @default(true)
-  role           Role          @default(CONTRIBUINTE)
-  contribuinte   Contribuinte? @relation(fields: [contribuinteId], references: [id])
-  contribuinteId Int?          @unique // Adicionando a referência para o Contribuinte, mas tornando opcional
+  e_contribuinte Boolean        @default(true)
+  role           Role           @default(CONTRIBUINTE)
+  contribuinte   Contribuinte?  @relation(fields: [contribuinteId], references: [id])
+  contribuinteId Int?           @unique // Adicionando a referência para o Contribuinte, mas tornando opcional
   refresh_token  String?
+  RefreshToken   RefreshToken[]
 }
 
 enum Role {
   ADMIN
   GESTOR
   CONTRIBUINTE
+}
+
+model RefreshToken {
+  id        Int    @id @default(autoincrement())
+  token     String
+  deviceId  String
+  usuarioId Int
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id])
+
+  @@unique([deviceId, usuarioId]) // Define a chave composta
 }
 
 model Contribuinte {

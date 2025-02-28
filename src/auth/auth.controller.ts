@@ -28,11 +28,17 @@ export class AuthController {
   ) {}
 
   @Post('login')
-  @IsPublic()
+  @IsPublic() // Isso deve garantir que a rota não precise de autenticação
   async login(
     @Body() loginDto: LoginRequestBody,
     @Res({ passthrough: true }) res,
   ) {
+    // Verifica se o dispositivo foi enviado no body
+    if (!loginDto.deviceId) {
+      throw new BadRequestException('Device ID não fornecido');
+    }
+
+    // Chama o método login do AuthService, passando o response e loginDto
     return await this.authService.login(res, loginDto);
   }
 
@@ -41,6 +47,7 @@ export class AuthController {
   async logout(
     @Req() request: Request & { usuario?: Usuario },
     @Res({ passthrough: true }) res: Response,
+    @Body() deviceId: string,
   ) {
     const usuarioId = request.usuario?.id;
     console.log(usuarioId);
@@ -49,7 +56,7 @@ export class AuthController {
       throw new UnauthorizedException('Usuário não autenticado.');
     }
 
-    return await this.authService.logout(usuarioId, res);
+    return await this.authService.logout(usuarioId, deviceId, res);
   }
 
   @Get('/me')
@@ -65,8 +72,9 @@ export class AuthController {
     return this.authService.getAuthenticatedUser(token);
   }
 
+  // Método para atualizar o access token com o refresh token
   @Post('/refresh-token')
-  @UseGuards(RefreshTokenGuard)
+  @UseGuards(RefreshTokenGuard) // Se necessário, pode usar um guard
   async refreshToken(@Req() request: Request) {
     const refreshToken = request.cookies['refresh_token'];
 
@@ -74,6 +82,17 @@ export class AuthController {
       throw new BadRequestException('Refresh Token não fornecido');
     }
 
-    return this.authService.generateRefreshToken(refreshToken);
+    // Obtemos o deviceId do banco com o refresh token
+    const { deviceId } =
+      await this.authService.getDeviceIdByRefreshToken(refreshToken);
+
+    if (!deviceId) {
+      throw new BadRequestException(
+        'Device ID não encontrado associado ao Refresh Token',
+      );
+    }
+
+    // Chama o serviço para gerar o novo refresh token e access token
+    return this.authService.refreshToken(refreshToken, deviceId);
   }
 }

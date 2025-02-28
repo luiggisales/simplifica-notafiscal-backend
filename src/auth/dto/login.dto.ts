@@ -7,4 +7,6 @@ export class LoginRequestBody {
   @IsString({ message: 'Informe sua senha!' })
   @IsNotEmpty({ message: 'Preencha o campo de Senha' })
   senha: string;
+
+  deviceId: string;
 }
