@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
+import { ScheduleModule } from '@nestjs/schedule';
 import { UsuarioModule } from 'src/models/usuario/usuario.module';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { AuthController } from './auth.controller';
@@ -9,6 +10,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     UsuarioModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.register({
