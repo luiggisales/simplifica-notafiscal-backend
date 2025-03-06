@@ -20,7 +20,10 @@ export class RolesGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const roles = this.reflector.get<string[]>('roles', context.getHandler());
+    const requiredRoles = this.reflector.get<string[]>(
+      'roles',
+      context.getHandler(),
+    );
     const request = context.switchToHttp().getRequest<AuthRequest>();
 
     if (!request?.usuario) {
@@ -34,7 +37,7 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('Acesso Negado: Usuário não encontrado.');
     }
 
-    if (roles.includes(usuario.role)) {
+    if (requiredRoles.includes(usuario.role)) {
       return true;
     }
 

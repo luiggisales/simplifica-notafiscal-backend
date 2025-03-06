@@ -32,14 +32,16 @@ enum Role {
 }
 
 model RefreshToken {
-  id        Int    @id @default(autoincrement())
+  id        Int      @id @default(autoincrement())
   token     String
   deviceId  String
   usuarioId Int
+  expiresAt DateTime
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id])
 
-  usuario Usuario @relation(fields: [usuarioId], references: [id])
-
-  @@unique([deviceId, usuarioId]) // Define a chave composta
+  @@unique([deviceId, usuarioId])
+  @@index([usuarioId])
+  @@index([deviceId])
 }
 
 model Contribuinte {

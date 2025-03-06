@@ -37,6 +37,19 @@ export class AuthService {
       throw new BadRequestException('Credenciais inválidas');
     }
 
+    const existingToken = await this.prisma.refreshToken.findFirst({
+      where: {
+        usuarioId: usuario.id,
+        deviceId: loginDto.deviceId,
+      },
+    });
+
+    if (existingToken) {
+      throw new BadRequestException(
+        'Já existe uma sessão ativa para este dispositivo.',
+      );
+    }
+
     // Gera o access token para o usuário
     const accessToken = await this.generateToken(usuario);
 
@@ -63,6 +76,8 @@ export class AuthService {
       hashedRefreshToken,
     );
 
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
     // Associa o refresh token ao dispositivo específico
     await this.prisma.refreshToken.upsert({
       where: {
@@ -72,12 +87,14 @@ export class AuthService {
         },
       },
       update: {
-        token: refreshToken,
+        token: hashedRefreshToken,
+        expiresAt: expiresAt,
       },
       create: {
-        token: refreshToken,
+        token: hashedRefreshToken,
         deviceId: deviceId,
         usuarioId: usuario.id,
+        expiresAt: expiresAt,
       },
     });
 
@@ -175,6 +192,8 @@ export class AuthService {
         id: user.id,
         email: user.email,
         role: user.role,
+        e_contribuinte: user.e_contribuinte,
+        contribuinteId: user.contribuinteId,
       };
     } catch (error) {
       throw new BadRequestException('Token inválido ou expirado');
@@ -223,28 +242,67 @@ export class AuthService {
 
   async refreshToken(refreshToken: string, deviceId: string) {
     try {
-      // Verifique se o refresh token corresponde ao dispositivo
+      // Verifica se o refresh token corresponde ao dispositivo
       const tokenInDB = await this.prisma.refreshToken.findFirst({
         where: {
-          token: refreshToken,
           deviceId: deviceId,
         },
       });
 
       if (!tokenInDB) {
         throw new UnauthorizedException(
-          'Refresh token não encontrado ou inválido para este dispositivo',
+          'Nenhum token encontrado para este dispositivo.',
         );
       }
 
-      // Decodifica o refresh token e gera um novo access token
-      const newRefreshToken = await this.generateRefreshToken(refreshToken);
+      // Verifica se o refresh token fornecido corresponde ao hash armazenado
+      const isTokenValid = await bcrypt.compare(refreshToken, tokenInDB.token);
+      if (!isTokenValid) {
+        throw new UnauthorizedException('Refresh token inválido.');
+      }
 
-      // Retorne o novo refresh token e access token
+      // Verifica se o refresh token está expirado
+      const payload = await this.jwtService.verifyAsync(refreshToken);
+      if (payload.exp * 1000 < Date.now()) {
+        throw new UnauthorizedException('Refresh token expirado.');
+      }
+
+      // Gera um novo access token
+      const newAccessToken = await this.generateToken({
+        id: payload.id,
+        email: payload.email,
+        role: payload.role,
+        e_contribuinte: payload.e_contribuinte,
+        contribuinteId: payload.contribuinteId,
+      });
+
+      // Gera um novo refresh token
+      const newRefreshToken = await this.jwtService.signAsync(
+        { id: payload.id, email: payload.email },
+        { expiresIn: '7d' },
+      );
+
+      // Cria o hash do novo refresh token
+      const hashedNewRefreshToken = await bcrypt.hash(newRefreshToken, 10);
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+      // Atualiza o refresh token no banco de dados
+      await this.prisma.refreshToken.update({
+        where: {
+          id: tokenInDB.id,
+        },
+        data: {
+          token: hashedNewRefreshToken, // Armazena o hash do novo refresh token
+          expiresAt: expiresAt,
+        },
+      });
+
       return {
-        accessToken: newRefreshToken.accessToken,
+        accessToken: newAccessToken,
+        refreshToken: newRefreshToken, // Retorna o novo refresh token em texto plano
       };
     } catch (error) {
+      console.error('Erro no refreshToken:', error.message);
       throw new UnauthorizedException('Erro ao gerar refresh token');
     }
   }

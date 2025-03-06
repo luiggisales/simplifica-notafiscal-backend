@@ -8,6 +8,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { UsuarioService } from 'src/models/usuario/usuario.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { JwtPayload } from '../strategies/jwt.strategy';
 
 @Injectable()
 export class RefreshTokenGuard implements CanActivate {
@@ -20,7 +21,7 @@ export class RefreshTokenGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
     const refreshToken = request.cookies?.['refresh_token'] ?? null;
-    const deviceId = request.cookies?.['device_id'] ?? null; // Pega o deviceId dos cookies
+    const deviceId = request.cookies?.['device_id'] ?? null;
 
     if (!refreshToken) {
       throw new UnauthorizedException('Refresh Token não fornecido.');
@@ -32,43 +33,38 @@ export class RefreshTokenGuard implements CanActivate {
 
     try {
       // Verifica o refresh token
-      const payload = this.jwtService.verify(refreshToken);
+      const payload: JwtPayload = this.jwtService.verify(refreshToken);
 
       if (!payload?.id) {
         throw new UnauthorizedException('Refresh Token inválido ou expirado.');
       }
 
-      const dbUser = await this.usuarioService.findOne(payload.id);
-
-      if (!dbUser?.refresh_token) {
-        throw new UnauthorizedException('Usuário não possui um Refresh Token.');
-      }
-
-      // Verifica se o refresh token corresponde ao usuário e ao deviceId
+      // Verifica se o refresh token corresponde ao dispositivo
       const tokenInDb = await this.prisma.refreshToken.findFirst({
         where: {
-          token: refreshToken,
           deviceId: deviceId,
+          usuarioId: payload.id,
         },
       });
 
       if (!tokenInDb) {
         throw new UnauthorizedException(
-          'Refresh Token não corresponde ao dispositivo.',
+          'Refresh Token não encontrado para este dispositivo.',
         );
       }
 
-      // Verifica se o refresh token é válido comparando com o hash no banco
-      const isTokenValid = await bcrypt.compare(
-        refreshToken,
-        dbUser.refresh_token,
-      );
-
+      // Compara o refresh token enviado com o hash armazenado no banco de dados
+      const isTokenValid = await bcrypt.compare(refreshToken, tokenInDb.token);
       if (!isTokenValid) {
         throw new UnauthorizedException('Refresh Token inválido.');
       }
 
-      request['user'] = dbUser;
+      // Verifica se o refresh token está expirado
+      if (tokenInDb.expiresAt < new Date()) {
+        throw new UnauthorizedException('Refresh Token expirado.');
+      }
+
+      request['user'] = payload; // Adiciona o payload ao request
 
       return true;
     } catch (error) {

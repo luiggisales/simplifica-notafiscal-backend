@@ -75,13 +75,9 @@ export class AuthController {
     const refreshToken = request.cookies['refresh_token'];
     const deviceId = request.cookies['device_id'];
 
-    if (!refreshToken) {
-      throw new BadRequestException('Refresh Token não fornecido');
-    }
-
-    if (!deviceId) {
+    if (!refreshToken || !deviceId) {
       throw new BadRequestException(
-        'Device ID não encontrado associado ao Refresh Token',
+        'Refresh Token e Device ID são obrigatórios.',
       );
     }
 
