@@ -103,16 +103,17 @@ export class AuthService {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'strict',
-      path: '/auth/refresh-token',
+      path: '/', // Define o caminho como raiz para garantir que o cookie seja enviado em todas as requisições
       maxAge: 7 * 24 * 60 * 60 * 1000, // Expiração do cookie de 7 dias
     });
 
     // Define o cookie HTTP-Only para o deviceId (novo cookie)
     res.cookie('device_id', deviceId, {
-      httpOnly: true, // Impede acesso ao cookie via JavaScript
-      secure: process.env.NODE_ENV === 'production', // Só envia o cookie via HTTPS
-      sameSite: 'Strict', // Impede que o cookie seja enviado em requisições de outros sites
-      maxAge: 7 * 24 * 60 * 60 * 1000, // Expiração do cookie de 7 dias
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/', // Define o caminho como raiz para garantir que o cookie seja enviado em todas as requisições
+      maxAge: 1 * 24 * 60 * 60 * 1000, // Expiração do cookie de 1 dia
     });
 
     // Retorna a resposta para o cliente com os dados de autenticação
@@ -131,47 +132,42 @@ export class AuthService {
   }
 
   // Método de logout
-  async logout(
-    usuarioId: number,
-    deviceId: string | null, // Se null, desloga de todos os dispositivos
-    @Res({ passthrough: true }) res: Response,
-  ) {
+  async logout(usuarioId: number, deviceId: string, @Res() res: Response) {
     const usuario = await this.usuarioService.findOne(usuarioId);
 
     if (!usuario) {
-      throw new UnauthorizedException('Usuário não encontrado');
+      throw new UnauthorizedException('Usuário não encontrado.');
     }
 
-    if (deviceId) {
-      // Remove refresh tokens de um dispositivo específico
-      await this.prisma.refreshToken.deleteMany({
-        where: {
-          usuarioId: usuarioId,
-          deviceId: deviceId,
-        },
-      });
-    } else {
-      // Remove todos os refresh tokens associados ao usuário (logout global)
-      await this.prisma.refreshToken.deleteMany({
-        where: {
-          usuarioId: usuarioId,
-        },
-      });
-    }
+    // Remove o refresh token do banco de dados
+    await this.prisma.refreshToken.deleteMany({
+      where: {
+        usuarioId,
+        deviceId,
+      },
+    });
 
-    // Remove o refresh token do banco de dados do usuário (caso você queira limpar o campo do usuário também)
+    // Atualiza o refresh token no banco de dados do usuário
     await this.usuarioService.updateRefrechToken(usuarioId, null);
 
-    // Limpa o cookie HTTP-Only
+    // Limpa os cookies
     res.clearCookie('refresh_token', {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'strict',
+      path: '/', // Deve corresponder ao caminho configurado no login
+    });
+
+    res.clearCookie('device_id', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/', // Deve corresponder ao caminho configurado no login
     });
 
     return {
       status: HttpStatus.OK,
-      message: 'Logout efetuado com sucesso',
+      message: 'Logout efetuado com sucesso.',
     };
   }
 

@@ -10,18 +10,22 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { Usuario } from '@prisma/client';
+import { JwtService } from '@nestjs/jwt';
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { IsPublic } from './decorators/is-public.decorator';
 import { LoginRequestBody } from './dto/login.dto';
 import { JwtAuthGuard } from './guards/jwt.guard';
+import { PublicGuard } from './guards/public.guard';
 import { RefreshTokenGuard } from './guards/refresh-token.guard';
 import { RolesGuard } from './guards/role.guard';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly jwtService: JwtService,
+  ) {}
 
   @Post('login')
   @IsPublic() // Isso deve garantir que a rota não precise de autenticação
@@ -39,18 +43,28 @@ export class AuthController {
   }
 
   @Post('/logout')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(PublicGuard) // Usa o PublicGuard para o logout
   async logout(
-    @Req() request: Request & { usuario?: Usuario },
+    @Req() request: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const deviceId = request.cookies['device_id'];
-    const usuarioId = request.usuario?.id;
-    console.log(usuarioId);
+    const refreshToken = request.cookies['refresh_token'];
 
-    if (!usuarioId) {
-      throw new UnauthorizedException('Usuário não autenticado.');
+    if (!refreshToken || !deviceId) {
+      throw new UnauthorizedException(
+        'Refresh Token e Device ID são obrigatórios.',
+      );
     }
+
+    // Decodifica o refresh token para obter o payload
+    const payload = this.jwtService.decode(refreshToken);
+
+    if (!payload?.id) {
+      throw new UnauthorizedException('Refresh Token inválido.');
+    }
+
+    const usuarioId = payload.id;
 
     return await this.authService.logout(usuarioId, deviceId, res);
   }
