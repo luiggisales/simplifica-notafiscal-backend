@@ -1,7 +1,10 @@
 import { HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, RegimeTributario } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { CreateContribuinteDto } from './dto/create-contribuinte.dto';
+import {
+  CreateContribuinteDto,
+  TipoRecolhimento,
+} from './dto/create-contribuinte.dto';
 import { UpdateContribuinteDto } from './dto/update-contribuinte.dto';
 
 @Injectable()
@@ -59,7 +62,11 @@ export class ContribuinteService {
         inscricao_municipal: createContribuinteDto.inscricao_municipal || '',
         pis_pasep_nit: createContribuinteDto.pis_pasep_nit || '',
         faturamento: createContribuinteDto.faturamento || '',
-        tipo_recolhimento: createContribuinteDto.tipo_recolhimento || '',
+        tipo_recolhimento:
+          (createContribuinteDto.tipo_recolhimento as TipoRecolhimento) || '',
+        regimeTributario:
+          (createContribuinteDto.regime_tributario as RegimeTributario) ||
+          'SIMPLES_NACIONAL',
         Usuario: {
           connect: {
             id: usuarioId,

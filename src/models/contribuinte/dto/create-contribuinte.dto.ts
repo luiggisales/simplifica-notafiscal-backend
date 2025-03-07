@@ -1,8 +1,12 @@
 import {
+  IsEnum,
   IsNotEmpty,
+  IsNumberString,
   IsOptional,
   IsPhoneNumber,
+  IsPositive,
   IsString,
+  Matches,
 } from 'class-validator';
 
 // Enum para tipos de recolhimento, caso seja necessário para validação
@@ -11,69 +15,96 @@ export enum TipoRecolhimento {
   TRIMESTRAL = 'TRIMESTRAL',
   ANUAL = 'ANUAL',
 }
+export enum RegimeTributario {
+  SIMPLES_NACIONAL = 'SIMPLES_NACIONAL',
+  LUCRO_PRESUMIDO = 'LUCRO_PRESUMIDO',
+  LUCRO_REAL = 'LUCRO_REAL',
+  MEI = 'MEI',
+  REGIME_DE_TRIBUTACAO_DO_SIMPLES_NACIONAL_PARA_MEI = 'REGIME_DE_TRIBUTACAO_DO_SIMPLES_NACIONAL_PARA_MEI',
+}
 
 export class CreateContribuinteDto {
-  @IsString()
-  @IsNotEmpty()
+  @IsString({ message: 'O nome deve ser uma string.' })
+  @IsNotEmpty({ message: 'O nome é obrigatório.' })
   nome: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @IsString({ message: 'A razão social deve ser uma string.' })
+  @IsNotEmpty({ message: 'A razão social é obrigatória.' })
   razao_social: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @IsString({ message: 'O CNPJ ou CPF deve ser uma string.' })
+  @IsNotEmpty({ message: 'O CNPJ ou CPF é obrigatório.' })
+  @Matches(/^\d{3}\.\d{3}\.\d{3}-\d{2}$/, {
+    message: 'O CNPJ ou CPF está no formato inválido.',
+  })
   cnpj_cpf: string;
 
-  @IsString()
+  @IsString({ message: 'O logradouro deve ser uma string.' })
   @IsOptional()
   logadouro?: string;
 
-  @IsString()
+  @IsString({ message: 'O número da casa deve ser uma string.' })
   @IsOptional()
   numero_casa?: string;
 
-  @IsString()
+  @IsString({ message: 'O complemento deve ser uma string.' })
   @IsOptional()
   complemento?: string;
 
-  @IsString()
+  @IsString({ message: 'O bairro deve ser uma string.' })
   @IsOptional()
   bairro?: string;
 
-  @IsString()
+  @IsString({ message: 'O CEP deve ser uma string.' })
   @IsOptional()
   cep?: string;
 
-  @IsPhoneNumber('BR')
+  @IsPhoneNumber('BR', {
+    message:
+      'O telefone comercial deve ser um número válido de telefone no Brasil.',
+  })
   @IsOptional()
   telefone_comercial?: string;
 
-  @IsPhoneNumber('BR')
+  @IsPhoneNumber('BR', {
+    message:
+      'O telefone celular deve ser um número válido de celular no Brasil.',
+  })
   @IsOptional()
   telefone_celular?: string;
 
-  @IsString()
+  @IsString({ message: 'A UF deve ser uma string.' })
   @IsOptional()
   uf?: string;
 
-  @IsString()
+  @IsString({ message: 'O município deve ser uma string.' })
   @IsOptional()
   municipio?: string;
 
-  @IsString()
+  @IsString({ message: 'A inscrição municipal deve ser uma string.' })
   @IsOptional()
   inscricao_municipal?: string;
 
-  @IsString()
+  @IsString({ message: 'O PIS/PASEP/NIT deve ser uma string.' })
   @IsOptional()
   pis_pasep_nit?: string;
 
-  @IsString()
+  @IsNumberString({}, { message: 'O faturamento deve ser um número válido.' })
   @IsOptional()
+  @IsPositive({ message: 'O faturamento deve ser um valor positivo.' })
   faturamento?: string;
 
-  @IsString()
+  @IsEnum(TipoRecolhimento, {
+    message:
+      'O tipo de recolhimento deve ser um dos seguintes: MENSAL, TRIMESTRAL, ANUAL.',
+  })
   @IsOptional()
   tipo_recolhimento?: TipoRecolhimento;
+
+  @IsEnum(RegimeTributario, {
+    message:
+      'O regime tributário deve ser um dos seguintes: SIMPLES_NACIONAL, LUCRO_PRESUMIDO, LUCRO_REAL, MEI, REGIME_DE_TRIBUTAÇÃO_DO_SIMPLES_NACIONAL_PARA_MEI.',
+  })
+  @IsOptional()
+  regime_tributario?: RegimeTributario;
 }
