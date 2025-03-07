@@ -23,6 +23,8 @@ export class ContribuinteController {
   constructor(private readonly contribuinteService: ContribuinteService) {}
 
   @Post('/:usuarioId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async create(
     @Param('usuarioId', ParseIntPipe) usuarioId: number,
     @Body() createContribuinteDto: CreateContribuinteDto,
@@ -37,13 +39,12 @@ export class ContribuinteController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR)
   async findAll(
-    @Query('page') page: number = 1, // Valor padrão 1
-    @Query('pageSize') pageSize: number = 10, // Valor padrão 10
-    @Query('search') search: string = '', // Parâmetro de busca
-    @Query('uf') uf: string, // Filtro por UF (Exemplo)
-    @Query('bairro') bairro: string, // Filtro por bairro (Exemplo)
+    @Query('page', ParseIntPipe) page: number = 1,
+    @Query('pageSize', ParseIntPipe) pageSize: number = 10,
+    @Query('search') search: string = '',
+    @Query('uf') uf: string,
+    @Query('bairro') bairro: string,
   ) {
-    // Criar objeto de filtros dinâmicos
     const filters: { [key: string]: any } = {};
     if (uf) filters.uf = uf;
     if (bairro) filters.bairro = bairro;

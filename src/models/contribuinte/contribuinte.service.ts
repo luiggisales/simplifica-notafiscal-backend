@@ -22,6 +22,10 @@ export class ContribuinteService {
       },
     });
 
+    if (!usuario) {
+      throw new UnauthorizedException('Usuário nao encontrado');
+    }
+
     if (usuario?.contribuinte) {
       throw new UnauthorizedException('Usuario já possui um contribuinte');
     }
