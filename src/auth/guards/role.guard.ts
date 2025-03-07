@@ -9,7 +9,7 @@ import { Usuario } from '@prisma/client';
 import { UsuarioService } from 'src/models/usuario/usuario.service';
 
 interface AuthRequest extends Request {
-  usuario: Usuario;
+  user: Usuario;
 }
 
 @Injectable()
@@ -26,11 +26,11 @@ export class RolesGuard implements CanActivate {
     );
     const request = context.switchToHttp().getRequest<AuthRequest>();
 
-    if (!request?.usuario) {
+    if (!request?.user) {
       throw new ForbiddenException('Acesso Negado: Usuário não autenticado.');
     }
 
-    const { id } = request.usuario;
+    const { id } = request.user;
     const usuario = await this.usuarioService.findOne(id);
 
     if (!usuario) {

@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
-import { UsuarioService } from 'src/models/usuario/usuario.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { JwtPayload } from '../strategies/jwt.strategy';
 
@@ -14,14 +13,20 @@ import { JwtPayload } from '../strategies/jwt.strategy';
 export class RefreshTokenGuard implements CanActivate {
   constructor(
     private jwtService: JwtService,
-    private usuarioService: UsuarioService,
     private prisma: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
-    const refreshToken = request.cookies?.['refresh_token'] ?? null;
-    const deviceId = request.cookies?.['device_id'] ?? null;
+
+    // Acessa os cookies assinados
+    const refreshToken =
+      request.signedCookies?.[process.env.COOKIE_REFRESH_TOKEN as string] ??
+      null;
+    const deviceId =
+      request.signedCookies?.[process.env.COOKIE_DEVICE_ID as string] ?? null;
+
+    console.log(deviceId, refreshToken);
 
     if (!refreshToken) {
       throw new UnauthorizedException('Refresh Token não fornecido.');
@@ -64,7 +69,8 @@ export class RefreshTokenGuard implements CanActivate {
         throw new UnauthorizedException('Refresh Token expirado.');
       }
 
-      request['user'] = payload; // Adiciona o payload ao request
+      // Adiciona o payload ao request para uso posterior
+      request['user'] = payload;
 
       return true;
     } catch (error) {

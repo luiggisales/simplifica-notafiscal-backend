@@ -3,13 +3,13 @@ import {
   BadRequestException,
   HttpStatus,
   Injectable,
+  Req,
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Usuario } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { Response } from 'express';
 import { UsuarioService } from 'src/models/usuario/usuario.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { LoginRequestBody } from './dto/login.dto';
@@ -23,8 +23,11 @@ export class AuthService {
     private readonly prisma: PrismaService,
   ) {}
 
-  // Método de login
-  async login(@Res({ passthrough: true }) res, loginDto: LoginRequestBody) {
+  async login(
+    @Req() req,
+    @Res({ passthrough: true }) res,
+    loginDto: LoginRequestBody,
+  ) {
     const { email, senha, deviceId } = loginDto;
 
     // Verifica as credenciais do usuário
@@ -98,41 +101,66 @@ export class AuthService {
       },
     });
 
-    // Define o cookie HTTP-Only para o refresh token
-    res.cookie('refresh_token', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/', // Define o caminho como raiz para garantir que o cookie seja enviado em todas as requisições
-      maxAge: 7 * 24 * 60 * 60 * 1000, // Expiração do cookie de 7 dias
-    });
+    // Identifica o tipo de cliente (web ou mobile)
+    const isMobile = req.headers['x-client-type'] === 'mobile';
 
-    // Define o cookie HTTP-Only para o deviceId (novo cookie)
-    res.cookie('device_id', deviceId, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/', // Define o caminho como raiz para garantir que o cookie seja enviado em todas as requisições
-      maxAge: 1 * 24 * 60 * 60 * 1000, // Expiração do cookie de 1 dia
-    });
+    if (isMobile) {
+      // Retorna o refresh token no corpo da resposta para clientes móveis
+      return {
+        status: HttpStatus.OK,
+        message: 'Login efetuado com sucesso',
+        data: {
+          id: usuario.id,
+          email: usuario.email,
+          e_contribuinte: usuario.e_contribuinte,
+          role: usuario.role,
+          token: accessToken, // Access token gerado
+          refreshToken: refreshToken, // Refresh token no corpo da resposta
+          signed: true,
+        },
+      };
+    } else {
+      // Define o cookie HTTP-Only para o refresh token em navegadores
+      res.cookie(process.env.COOKIE_REFRESH_TOKEN as string, refreshToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'strict',
+        path: '/',
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+        signed: true,
+      });
 
-    // Retorna a resposta para o cliente com os dados de autenticação
-    return {
-      status: HttpStatus.OK,
-      message: 'Login efetuado com sucesso',
-      data: {
-        id: usuario.id,
-        email: usuario.email,
-        e_contribuinte: usuario.e_contribuinte,
-        role: usuario.role,
-        token: accessToken, // Access token gerado
-        refreshToken, // Refresh token gerado
-      },
-    };
+      res.cookie(process.env.COOKIE_DEVICE_ID as string, deviceId, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'strict',
+        path: '/',
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+        signed: true,
+      });
+
+      // Retorna a resposta para o cliente com os dados de autenticação
+      return {
+        status: HttpStatus.OK,
+        message: 'Login efetuado com sucesso',
+        data: {
+          id: usuario.id,
+          email: usuario.email,
+          e_contribuinte: usuario.e_contribuinte,
+          role: usuario.role,
+          token: accessToken, // Access token gerado
+        },
+      };
+    }
   }
 
   // Método de logout
-  async logout(usuarioId: number, deviceId: string, @Res() res: Response) {
+  async logout(
+    @Req() req,
+    @Res({ passthrough: true }) res,
+    usuarioId: number,
+    deviceId: string,
+  ) {
     const usuario = await this.usuarioService.findOne(usuarioId);
 
     if (!usuario) {
@@ -150,20 +178,27 @@ export class AuthService {
     // Atualiza o refresh token no banco de dados do usuário
     await this.usuarioService.updateRefrechToken(usuarioId, null);
 
-    // Limpa os cookies
-    res.clearCookie('refresh_token', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/', // Deve corresponder ao caminho configurado no login
-    });
+    // Identifica o tipo de cliente (web ou mobile)
+    const isMobile = req.headers['x-client-type'] === 'mobile';
 
-    res.clearCookie('device_id', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/', // Deve corresponder ao caminho configurado no login
-    });
+    if (!isMobile) {
+      // Limpa os cookies apenas para clientes web
+      res.clearCookie(process.env.COOKIE_REFRESH_TOKEN as string, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'strict',
+        path: '/',
+        signed: true,
+      });
+
+      res.clearCookie(process.env.COOKIE_DEVICE_ID as string, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'strict',
+        path: '/',
+        signed: true,
+      });
+    }
 
     return {
       status: HttpStatus.OK,
@@ -236,7 +271,12 @@ export class AuthService {
     }
   }
 
-  async refreshToken(refreshToken: string, deviceId: string) {
+  async refreshToken(
+    @Req() req,
+    @Res({ passthrough: true }) res,
+    refreshToken: string,
+    deviceId: string,
+  ) {
     try {
       // Verifica se o refresh token corresponde ao dispositivo
       const tokenInDB = await this.prisma.refreshToken.findFirst({
@@ -254,6 +294,9 @@ export class AuthService {
       // Verifica se o refresh token fornecido corresponde ao hash armazenado
       const isTokenValid = await bcrypt.compare(refreshToken, tokenInDB.token);
       if (!isTokenValid) {
+        console.warn(
+          `Tentativa de uso de refresh token inválido para o dispositivo ${deviceId}`,
+        );
         throw new UnauthorizedException('Refresh token inválido.');
       }
 
@@ -261,6 +304,10 @@ export class AuthService {
       const payload = await this.jwtService.verifyAsync(refreshToken);
       if (payload.exp * 1000 < Date.now()) {
         throw new UnauthorizedException('Refresh token expirado.');
+      }
+
+      if (!payload.id || !payload.email) {
+        throw new UnauthorizedException('Payload do refresh token inválido.');
       }
 
       // Gera um novo access token
@@ -288,18 +335,44 @@ export class AuthService {
           id: tokenInDB.id,
         },
         data: {
-          token: hashedNewRefreshToken, // Armazena o hash do novo refresh token
+          token: hashedNewRefreshToken,
           expiresAt: expiresAt,
         },
       });
 
-      return {
-        accessToken: newAccessToken,
-        refreshToken: newRefreshToken, // Retorna o novo refresh token em texto plano
-      };
+      // Identifica o tipo de cliente (web ou mobile)
+      const isMobile = req.headers['x-client-type'] === 'mobile';
+
+      if (isMobile) {
+        // Retorna o refresh token no corpo da resposta para clientes móveis
+        return {
+          accessToken: newAccessToken,
+          refreshToken: newRefreshToken,
+        };
+      } else {
+        // Define o cookie HTTP-Only para o refresh token em navegadores
+        res.cookie(
+          process.env.COOKIE_REFRESH_TOKEN as string,
+          newRefreshToken,
+          {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'strict',
+            path: '/',
+            maxAge: 7 * 24 * 60 * 60 * 1000,
+            signed: true,
+          },
+        );
+
+        return {
+          accessToken: newAccessToken,
+        };
+      }
     } catch (error) {
       console.error('Erro no refreshToken:', error.message);
-      throw new UnauthorizedException('Erro ao gerar refresh token');
+      throw new UnauthorizedException(
+        'Erro ao gerar refresh token: ' + error.message,
+      );
     }
   }
 

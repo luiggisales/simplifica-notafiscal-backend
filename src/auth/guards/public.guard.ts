@@ -17,8 +17,10 @@ export class PublicGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
-    const refreshToken = request.cookies?.['refresh_token'];
-    const deviceId = request.cookies?.['device_id'];
+    const refreshToken =
+      request.signedCookies?.[process.env.COOKIE_REFRESH_TOKEN as string];
+    const deviceId =
+      request.signedCookies?.[process.env.COOKIE_DEVICE_ID as string];
 
     if (!refreshToken || !deviceId) {
       throw new UnauthorizedException(

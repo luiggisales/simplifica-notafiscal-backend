@@ -25,12 +25,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
   // Valida o payload do JWT e retorna o usuário se ele existir
   async validate(payload: JwtPayload) {
-    const user = await this.prisma.usuario.findUnique({
+    const usuario = await this.prisma.usuario.findUnique({
       where: { id: payload.id },
     });
-    if (!user) {
+    if (!usuario) {
       throw new BadRequestException('Usuário não encontrado');
     }
-    return user; // Retorna o usuário para ser utilizado nas rotas protegidas
+    return usuario; // Retorna o usuário para ser utilizado nas rotas protegidas
   }
 }
