@@ -26,8 +26,6 @@ export class RefreshTokenGuard implements CanActivate {
     const deviceId =
       request.signedCookies?.[process.env.COOKIE_DEVICE_ID as string] ?? null;
 
-    console.log(deviceId, refreshToken);
-
     if (!refreshToken) {
       throw new UnauthorizedException('Refresh Token não fornecido.');
     }
