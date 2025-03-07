@@ -45,10 +45,10 @@ model RefreshToken {
 }
 
 model Contribuinte {
-  id                  Int      @id @default(autoincrement())
+  id                  Int              @id @default(autoincrement())
   nome                String
-  razao_social        String   @unique
-  cnpj_cpf            String   @unique
+  razao_social        String           @unique
+  cnpj_cpf            String           @unique
   logadouro           String? // Tornando opcional
   numero_casa         String?
   complemento         String?
@@ -62,5 +62,105 @@ model Contribuinte {
   pis_pasep_nit       String?
   faturamento         String? // Caso não precise agora, tornar opcional
   tipo_recolhimento   String? // Caso não precise agora, tornar opcional
-  Usuario             Usuario? @relation()
+  regimeTributario    RegimeTributario @default(SIMPLES_NACIONAL) // Ex: SIMPLES_NACIONAL, LUCRO_PRESUMIDO, etc.
+  Usuario             Usuario?         @relation()
+  NotaFiscal          NotaFiscal[]
+}
+
+enum RegimeTributario {
+  SIMPLES_NACIONAL
+  LUCRO_PRESUMIDO
+  LUCRO_REAL
+  MEI
+  REGIME_DE_TRIBUTACAO_DO_SIMPLES_NACIONAL_PARA_MEI
+}
+
+model NotaFiscal {
+  id               Int              @id @default(autoincrement())
+  numero           String
+  serie            String
+  dataEmissao      DateTime
+  tipo             TipoNotaFiscal // Tipo da nota fiscal (serviço, produto, compra, etc.)
+  status           StatusNotaFiscal @default(EMITIDA) // Status da nota fiscal
+  naturezaOperacao String // Ex: SIMPLES NACIONAL, LUCRO PRESUMIDO, etc.
+  valorTotal       Float            @default(0.0) // Total da nota fiscal
+  contribuinteId   Int
+  contribuinte     Contribuinte     @relation(fields: [contribuinteId], references: [id])
+  tomadorId        Int // O tomador é a pessoa/empresa para quem o serviço é prestado
+  tomador          Tomador          @relation(fields: [tomadorId], references: [id])
+  servicos         Servico[] // Para notas fiscais de serviço (NFS-e)
+  produtos         Produto[] // Para notas fiscais de produto (NF-e)
+  compras          Compra[] // Para notas fiscais de compra
+  nfseDetalhes     NfseDetalhes? // Detalhes específicos da NFSe
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@unique([numero, serie, contribuinteId])
+}
+
+enum TipoNotaFiscal {
+  SERVICO // Nota Fiscal de Serviço (NFS-e)
+  PRODUTO // Nota Fiscal de Produto (NF-e)
+  COMPRA // Nota Fiscal de Compra
+}
+
+enum StatusNotaFiscal {
+  EMITIDA
+  CANCELADA
+  PROCESSANDO
+}
+
+model Tomador {
+  id           Int          @id @default(autoincrement())
+  cpfCnpj      String       @unique // CPF ou CNPJ do tomador
+  nome         String // Nome ou razão social do tomador
+  endereco     String? // Endereço do tomador
+  municipio    String? // Município do tomador
+  uf           String? // UF do tomador
+  telefone     String? // Telefone do tomador
+  email        String? // Email do tomador
+  notasFiscais NotaFiscal[] // Notas fiscais associadas ao tomador
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+}
+
+model NfseDetalhes {
+  id                Int        @id @default(autoincrement())
+  codigoVerificacao String? // Código de verificação da NFSe
+  xml               String? // XML gerado da nota fiscal
+  notaFiscal        NotaFiscal @relation(fields: [notaFiscalId], references: [id])
+  notaFiscalId      Int        @unique
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+}
+
+model Servico {
+  id           Int        @id @default(autoincrement())
+  descricao    String
+  valor        Float
+  notaFiscalId Int
+  notaFiscal   NotaFiscal @relation(fields: [notaFiscalId], references: [id])
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+model Produto {
+  id            Int        @id @default(autoincrement())
+  descricao     String
+  quantidade    Int
+  valorUnitario Float
+  notaFiscalId  Int
+  notaFiscal    NotaFiscal @relation(fields: [notaFiscalId], references: [id])
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+model Compra {
+  id           Int        @id @default(autoincrement())
+  descricao    String
+  valorTotal   Float
+  notaFiscalId Int
+  notaFiscal   NotaFiscal @relation(fields: [notaFiscalId], references: [id])
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
 }

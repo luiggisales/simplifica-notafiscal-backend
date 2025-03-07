@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "NotaFiscal" ADD COLUMN     "valorTotal" DOUBLE PRECISION NOT NULL DEFAULT 0.0;

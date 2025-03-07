@@ -41,8 +41,10 @@
     "dotenv": "^16.4.7",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
+    "puppeteer-core": "^24.4.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "xmlbuilder2": "^3.1.1"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
@@ -96,7 +98,11 @@
       "@swc/core",
       "aws-sdk",
       "esbuild",
-      "prisma"
+      "prisma",
+      "puppeteer"
+    ],
+    "ignoredBuiltDependencies": [
+      "puppeteer"
     ]
   }
 }
