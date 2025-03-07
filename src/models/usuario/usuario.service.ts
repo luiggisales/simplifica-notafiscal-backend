@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Role } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { ContribuinteService } from '../contribuinte/contribuinte.service';
@@ -60,13 +61,13 @@ export class UsuarioService {
     }
 
     // Validar se o id que está sendo passado perternce ao meu usuario, se não for lançar uma exceção
-    if (id !== usuario.id) {
-      throw new UnauthorizedException('Você nao pode acessar esse recurso');
-    }
-
     // Permitir acessar o dado de outro usuario se a role do meu usuario que está fazendo a requisão for ADMIN ou GESTOR
-    if (usuario.role !== 'ADMIN' && usuario.role !== 'GESTOR') {
-      throw new UnauthorizedException(' Vocé nao pode acessar esse recurso');
+    if (
+      id !== usuario.id &&
+      usuario.role !== Role.ADMIN &&
+      usuario.role !== Role.GESTOR
+    ) {
+      throw new UnauthorizedException('Vocé nao pode acessar esse recurso');
     }
 
     return usuario;
