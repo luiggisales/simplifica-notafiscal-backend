@@ -86,7 +86,7 @@ export class AuthController {
   }
 
   // Método para atualizar o access token com o refresh token
-  @Post('/refresh-token')
+  @Get('/refresh-token')
   @UseGuards(RefreshTokenGuard) // Se necessário, pode usar um guard
   async refreshToken(@Req() request: Request, @Res({ passthrough: true }) res) {
     const refreshToken =
@@ -102,5 +102,19 @@ export class AuthController {
 
     // Chama o serviço para gerar o novo refresh token e access token
     return this.authService.refreshToken(request, res, refreshToken, deviceId);
+  }
+
+  @Get('/get-cookie')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  getCookie(@Req() req: Request) {
+    const deviceId = req.signedCookies[process.env.COOKIE_DEVICE_ID as string];
+    const refreshToken =
+      req.signedCookies[process.env.COOKIE_REFRESH_TOKEN as string];
+
+    return {
+      deviceId,
+      refreshToken,
+    };
   }
 }

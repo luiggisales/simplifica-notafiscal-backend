@@ -19,8 +19,10 @@ interface Tomador {
 
 interface Servico {
   codigo: string;
-  descricao: string;
   valor: number;
+  codigoTributacaoMunicipio?: string;
+  discriminacao: string;
+  aliquota?: number;
 }
 
 interface NotaFiscalServico {
@@ -34,117 +36,116 @@ interface NotaFiscalServico {
   valorTotal: number;
 }
 
-function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
-  const {
-    numero,
-    serie,
-    dataEmissao,
-    // naturezaOperacao,
-    prestador,
-    tomador,
-    // servicos,
-    valorTotal,
-  } = notaFiscal;
-
-  // Cria o XML
+export function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
   const xml = create({ version: '1.0', encoding: 'UTF-8' })
     .ele('GerarNfseEnvio', { xmlns: 'http://www.abrasf.org.br/nfse.xsd' })
     .ele('Rps')
     .ele('IdentificacaoRps')
     .ele('Numero')
-    .txt(numero)
+    .txt(notaFiscal.numero)
     .up()
     .ele('Serie')
-    .txt(serie)
+    .txt(notaFiscal.serie)
     .up()
     .ele('Tipo')
     .txt('1') // Tipo 1 para RPS
     .up()
     .up()
     .ele('DataEmissao')
-    .txt(dataEmissao.toISOString())
+    .txt(notaFiscal.dataEmissao.toISOString())
     .up()
     .ele('Status')
     .txt('1') // Status 1 para Normal
     .up()
-    .up()
-    .ele('Servico')
-    .ele('Valores')
-    .ele('ValorServicos')
-    .txt(valorTotal.toFixed(2))
-    .up()
-    .ele('ValorDeducoes')
-    .txt('0.00')
-    .up()
-    .ele('ValorPis')
-    .txt('0.00')
-    .up()
-    .ele('ValorCofins')
-    .txt('0.00')
-    .up()
-    .ele('ValorInss')
-    .txt('0.00')
-    .up()
-    .ele('ValorIr')
-    .txt('0.00')
-    .up()
-    .ele('ValorCsll')
-    .txt('0.00')
-    .up()
-    .ele('IssRetido')
-    .txt('2') // 2 para Não Retido
-    .up()
-    .ele('ValorIss')
-    .txt((valorTotal * 0.02).toFixed(2)) // Exemplo de cálculo do ISS (2%)
-    .up()
-    .ele('OutrasRetencoes')
-    .txt('0.00')
-    .up()
-    .ele('Aliquota')
-    .txt('2.00') // Alíquota de 2%
-    .up()
-    .ele('DescontoIncondicionado')
-    .txt('0.00')
-    .up()
-    .ele('DescontoCondicionado')
-    .txt('0.00')
-    .up()
-    .up()
-    .ele('ItemListaServico')
-    .txt('0107') // Código do serviço (exemplo)
-    .up()
-    .ele('CodigoTributacaoMunicipio')
-    .txt('0107') // Código de tributação (exemplo)
-    .up()
-    .ele('Discriminacao')
-    .txt('Serviço de consultoria em TI') // Descrição do serviço
-    .up()
-    .ele('CodigoMunicipio')
-    .txt('3550308') // Código do município (exemplo: São Paulo)
-    .up()
-    .up()
+    .up();
+
+  // Adicionando os serviços dinamicamente
+  notaFiscal.servicos.forEach((servico) => {
+    xml
+      .ele('Servico') // Cada serviço será tratado separadamente
+      .ele('Valores')
+      .ele('ValorServicos')
+      .txt(servico.valor.toFixed(2)) // Valor do serviço
+      .up()
+      .ele('ValorDeducoes')
+      .txt('0.00')
+      .up()
+      .ele('ValorPis')
+      .txt('0.00')
+      .up()
+      .ele('ValorCofins')
+      .txt('0.00')
+      .up()
+      .ele('ValorInss')
+      .txt('0.00')
+      .up()
+      .ele('ValorIr')
+      .txt('0.00')
+      .up()
+      .ele('ValorCsll')
+      .txt('0.00')
+      .up()
+      .ele('IssRetido')
+      .txt('2') // 2 para Não Retido
+      .up()
+      .ele('ValorIss')
+      .txt((servico.valor * 0.02).toFixed(2)) // Exemplo de cálculo do ISS (2%)
+      .up()
+      .ele('OutrasRetencoes')
+      .txt('0.00')
+      .up()
+      .ele('Aliquota')
+      .txt(servico.aliquota ? servico.aliquota.toFixed(2) : '2.00') // Alíquota do serviço, se definida
+      .up()
+      .ele('DescontoIncondicionado')
+      .txt('0.00')
+      .up()
+      .ele('DescontoCondicionado')
+      .txt('0.00')
+      .up()
+      .up()
+      .ele('ItemListaServico')
+      .txt(servico.codigo) // Código do serviço
+      .up()
+      .ele('CodigoTributacaoMunicipio')
+      .txt(servico.codigoTributacaoMunicipio || '') // Código de tributação do serviço
+      .up()
+      .ele('Discriminacao')
+      .txt(servico.discriminacao) // Discriminação ou descrição do serviço
+      .up()
+      .ele('CodigoMunicipio')
+      .txt('3550308') // Código do município (exemplo: São Paulo)
+      .up()
+      .up(); // Finaliza o item de serviço
+  });
+
+  // Adicionando informações do prestador
+  xml
     .ele('Prestador')
     .ele('Cnpj')
-    .txt(prestador.cnpj)
+    .txt(notaFiscal.prestador.cnpj)
     .up()
     .ele('InscricaoMunicipal')
-    .txt(prestador.inscricaoMunicipal)
+    .txt(notaFiscal.prestador.inscricaoMunicipal)
     .up()
-    .up()
+    .up();
+
+  // Adicionando informações do tomador
+  xml
     .ele('Tomador')
     .ele('IdentificacaoTomador')
     .ele('CpfCnpj')
     .ele('Cnpj')
-    .txt(tomador.cpfCnpj)
+    .txt(notaFiscal.tomador.cpfCnpj)
     .up()
     .up()
     .up()
     .ele('RazaoSocial')
-    .txt(tomador.nome)
+    .txt(notaFiscal.tomador.nome)
     .up()
     .ele('Endereco')
     .ele('Endereco')
-    .txt(tomador.endereco)
+    .txt(notaFiscal.tomador.endereco)
     .up()
     .ele('Numero')
     .txt('123') // Número do endereço (exemplo)
@@ -156,7 +157,7 @@ function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
     .txt('3550308') // Código do município (exemplo: São Paulo)
     .up()
     .ele('Uf')
-    .txt(tomador.uf)
+    .txt(notaFiscal.tomador.uf)
     .up()
     .ele('Cep')
     .txt('01001000') // CEP (exemplo)
@@ -165,10 +166,5 @@ function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
     .up()
     .up();
 
-  // Finaliza o XML
-  const xmlString = xml.end({ prettyPrint: true });
-
-  return xmlString;
+  return xml.end({ prettyPrint: true });
 }
-
-export { generateXmlNFSe };

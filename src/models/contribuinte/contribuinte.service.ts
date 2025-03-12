@@ -63,10 +63,17 @@ export class ContribuinteService {
         pis_pasep_nit: createContribuinteDto.pis_pasep_nit || '',
         faturamento: createContribuinteDto.faturamento || '',
         tipo_recolhimento:
-          (createContribuinteDto.tipo_recolhimento as TipoRecolhimento) || '',
+          (createContribuinteDto.tipo_recolhimento as TipoRecolhimento) ||
+          ('' as TipoRecolhimento),
         regimeTributario:
           (createContribuinteDto.regime_tributario as RegimeTributario) ||
-          'SIMPLES_NACIONAL',
+          ('' as RegimeTributario),
+        cnae: createContribuinteDto.cnae || '',
+        CnaesSecundarios: {
+          createMany: {
+            data: createContribuinteDto.cnaesSecundarios || [],
+          },
+        },
         Usuario: {
           connect: {
             id: usuarioId,
@@ -74,6 +81,17 @@ export class ContribuinteService {
         },
       },
     });
+
+    if (novoContribuinte) {
+      await this.prisma.usuario.update({
+        data: {
+          isContribuinteCadastroCompleto: true,
+        },
+        where: {
+          id: usuarioId,
+        },
+      });
+    }
 
     return {
       message: 'Contribuinte criado com sucesso!',

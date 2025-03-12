@@ -1,196 +1,123 @@
-import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
-import { Role, Usuario } from '@prisma/client';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { generateXmlNFSe } from '../utils/generate-xml-nfse';
-import { CreateNotaFiscalServicoDto } from './dto/create-nota-fiscal.dto';
-import { UpdateNotaFiscalServicoDto } from './dto/update-nota-fiscal.dto';
 
 @Injectable()
 export class NotaFiscalService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async verificarContribuinte(
-    usuario: Usuario,
-    contribuinteId: number,
-  ) {
-    // Verifica se o usuário é um contribuinte e se o contribuinteId pertence a ele
-    if (
-      usuario.role === Role.CONTRIBUINTE &&
-      usuario.contribuinteId !== contribuinteId
-    ) {
-      throw new BadRequestException(
-        'Você não pode manipular notas fiscais de outros contribuintes.',
-      );
+  // Função para calcular o dígito verificador (DV) de um código de acesso
+  calcularDV(chaveParcial: string): number {
+    const pesos = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    let soma = 0;
+
+    // Calculando a soma ponderada
+    for (let i = 0; i < chaveParcial.length; i++) {
+      soma += parseInt(chaveParcial.charAt(i)) * pesos[i];
     }
 
-    // Verifica se o contribuinte existe no banco de dados
+    // Calculando o módulo 11
+    const resto = soma % 11;
+    if (resto === 0 || resto === 1) {
+      return 0;
+    } else {
+      return 11 - resto;
+    }
+  }
+
+  // Função para gerar a chave de acesso da NFSe
+  gerarChaveAcesso({
+    ufs, // Código do estado (2 caracteres)
+    anoMes, // Ano e mês da emissão (AAAA-MM)
+    cnpj, // CNPJ do emitente (14 caracteres)
+    modelo, // Modelo da nota fiscal (2 caracteres)
+    serie, // Série da nota fiscal (2 caracteres)
+    numero, // Número da nota fiscal (9 caracteres)
+    tipoEmissao, // Tipo de emissão (1 = normal, 2 = contingência)
+    tipoNotaFiscal, // Tipo de nota fiscal (ex: SERVICO, PRODUTO)
+  }: {
+    ufs: string;
+    anoMes: string;
+    cnpj: string;
+    modelo: string;
+    serie: string;
+    numero: string;
+    tipoEmissao: string;
+    tipoNotaFiscal: string;
+  }): string {
+    // Concatena as partes da chave de acesso
+    let chaveParcial = `${ufs}${anoMes}${cnpj}${modelo}${serie}${numero}${tipoEmissao}`;
+
+    // Para NF-e (Modelo 55)
+    if (tipoNotaFiscal === 'SERVICO') {
+      chaveParcial = chaveParcial.slice(0, 43); // Ajusta para 43 caracteres (NF-e)
+    }
+
+    // Calcula o dígito verificador (DV)
+    const dv = this.calcularDV(chaveParcial);
+
+    // Adiciona o DV no final
+    const chaveAcesso = `${chaveParcial}${dv}`;
+
+    return chaveAcesso;
+  }
+
+  // Função para gerar a chave da NFSe com validação
+  async gerarChaveNFSe(
+    tipoNotaFiscal: string,
+    numero: string,
+    serie: string,
+    tipoEmissao: string,
+    contribuinteId: number,
+  ) {
     const contribuinte = await this.prisma.contribuinte.findUnique({
       where: { id: contribuinteId },
     });
 
     if (!contribuinte) {
-      throw new BadRequestException('Contribuinte não encontrado.');
+      throw new BadRequestException('Contribuinte não encontrado!');
     }
 
-    return contribuinte;
-  }
-  async createNotaFiscalServico(
-    usuario: Usuario,
-    createNotaFiscalServicoDto: CreateNotaFiscalServicoDto,
-  ) {
-    // Validar o contribuinte
-    const contribuinte = await this.verificarContribuinte(
-      usuario,
-      createNotaFiscalServicoDto.contribuinteId,
-    );
+    const ufs = contribuinte.uf ?? 'SP'; // Fallback para 'SP' caso o estado não esteja definido
+    const anoMes = new Date().toISOString().slice(0, 7).replace('-', ''); // YYYYMM
+    const cnpj = contribuinte.cnpj_cpf.replace(/[^\d]+/g, ''); // Remove caracteres não numéricos
+    const modelo = tipoNotaFiscal === 'SERVICO' ? '55' : '56'; // Modelo da nota fiscal
 
-    // Verifica se já existe uma nota fiscal com o mesmo número e série para o mesmo contribuinte
-    const notaFiscalExistente = await this.prisma.notaFiscal.findFirst({
-      where: {
-        numero: createNotaFiscalServicoDto.numero,
-        serie: createNotaFiscalServicoDto.serie,
-        contribuinteId: createNotaFiscalServicoDto.contribuinteId,
-      },
-    });
-
-    if (notaFiscalExistente) {
+    if (
+      !ufs ||
+      !anoMes ||
+      !cnpj ||
+      !modelo ||
+      !serie ||
+      !numero ||
+      !tipoEmissao
+    ) {
       throw new BadRequestException(
-        'Já existe uma nota fiscal com o mesmo número e série para este contribuinte.',
+        'Dados incompletos para gerar a chave de acesso.',
       );
     }
 
-    // Calcula o valor total da nota fiscal
-    const valorTotal = createNotaFiscalServicoDto.servicos.reduce(
-      (total, servico) => total + servico.valor,
-      0,
-    );
-
-    // Utiliza uma transação para garantir a atomicidade das operações
-    const notaFiscal = await this.prisma.$transaction(async (prisma) => {
-      // Cria ou encontra o tomador
-      let tomador = await prisma.tomador.findUnique({
-        where: { cpfCnpj: createNotaFiscalServicoDto.tomador.cpfCnpj },
-      });
-
-      if (!tomador) {
-        // Se o tomador não existir, cria um novo
-        tomador = await prisma.tomador.create({
-          data: {
-            cpfCnpj: createNotaFiscalServicoDto.tomador.cpfCnpj,
-            nome: createNotaFiscalServicoDto.tomador.nome,
-            endereco: createNotaFiscalServicoDto.tomador.endereco,
-            municipio: createNotaFiscalServicoDto.tomador.municipio,
-            uf: createNotaFiscalServicoDto.tomador.uf,
-            telefone: createNotaFiscalServicoDto.tomador.telefone,
-            email: createNotaFiscalServicoDto.tomador.email,
-          },
-        });
-      }
-
-      // Cria a nota fiscal de serviço
-      const notaFiscalCriada = await prisma.notaFiscal.create({
-        data: {
-          numero: createNotaFiscalServicoDto.numero,
-          serie: createNotaFiscalServicoDto.serie,
-          dataEmissao: new Date(), // Gerada automaticamente
-          tipo: 'SERVICO', // Define o tipo da nota fiscal como serviço
-          naturezaOperacao: createNotaFiscalServicoDto.naturezaOperacao,
-          status: 'EMITIDA', // Define o status inicial como EMITIDA
-          valorTotal: valorTotal, // Salva o valor total da nota fiscal
-          contribuinteId: createNotaFiscalServicoDto.contribuinteId, // Vincula a nota fiscal ao contribuinte
-          tomadorId: tomador.id, // Vincula a nota fiscal ao tomador
-        },
-      });
-
-      // Cria os serviços associados à nota fiscal
-      const servicosCriados = await prisma.servico.createMany({
-        data: createNotaFiscalServicoDto.servicos.map((servico) => ({
-          descricao: servico.descricao,
-          valor: servico.valor,
-          notaFiscalId: notaFiscalCriada.id, // Associa o serviço à nota fiscal criada
-        })),
-      });
-
-      // Gera o XML da NFSe
-      const xmlNFSe = generateXmlNFSe({
-        numero: notaFiscalCriada.numero,
-        serie: notaFiscalCriada.serie,
-        dataEmissao: notaFiscalCriada.dataEmissao,
-        naturezaOperacao: notaFiscalCriada.naturezaOperacao,
-        prestador: {
-          cnpj: contribuinte?.cnpj_cpf || '', // CNPJ do contribuinte (prestador)
-          inscricaoMunicipal: contribuinte?.inscricao_municipal || '', // Inscrição municipal do contribuinte
-          razaoSocial: contribuinte?.razao_social || '', // Razão social do contribuinte
-          endereco: contribuinte?.logadouro || '', // Endereço do contribuinte
-          municipio: contribuinte?.municipio || '', // Município do contribuinte
-          uf: contribuinte?.uf || '', // UF do contribuinte
-        },
-        tomador: {
-          cpfCnpj: tomador.cpfCnpj, // CPF/CNPJ do tomador
-          nome: tomador.nome, // Nome do tomador
-          endereco: tomador.endereco || '', // Endereço do tomador
-          municipio: tomador.municipio || '', // Município do tomador
-          uf: tomador.uf || '', // UF do tomador
-        },
-        servicos: createNotaFiscalServicoDto.servicos,
-        valorTotal: valorTotal, // Usa o valor total calculado
-      });
-
-      // Cria os detalhes da NFSe
-      const nfseDetalhes = await prisma.nfseDetalhes.create({
-        data: {
-          codigoVerificacao: 'ABC123', // Código de verificação (pode ser gerado ou obtido de um sistema externo)
-          xml: xmlNFSe, // XML gerado
-          notaFiscalId: notaFiscalCriada.id, // Associa os detalhes à nota fiscal criada
-        },
-      });
-
-      // Retorna a nota fiscal criada com os serviços e detalhes associados
-      return {
-        ...notaFiscalCriada,
-        servicos: servicosCriados,
-        nfseDetalhes,
-        tomador,
-      };
+    const chaveAcesso = this.gerarChaveAcesso({
+      ufs,
+      anoMes,
+      cnpj,
+      modelo,
+      serie,
+      numero,
+      tipoEmissao,
+      tipoNotaFiscal,
     });
 
-    return {
-      message: 'Nota Fiscal de Serviço criada com sucesso.',
-      status: HttpStatus.CREATED,
-      data: notaFiscal,
-    };
+    return chaveAcesso;
   }
 
-  async findAll() {
-    const notafiscal = await this.prisma.notaFiscal.findMany({
-      include: {
-        contribuinte: true,
-        tomador: true,
-        servicos: true,
-        nfseDetalhes: true,
-      },
-    });
+  // Função para gerar e salvar o código de verificação da NFSe no banco de dados
+  gerarCodigoVerificacao() {
+    // Gerar o código de verificação (um código simples gerado aleatoriamente ou de uma lógica de sua escolha)
+    const codigoVerificacao = Math.random()
+      .toString(36)
+      .substring(2, 10)
+      .toUpperCase(); // Gera um código aleatório
 
-    return {
-      data: notafiscal,
-    };
-  }
-
-  findOne(id: number) {
-    return `This action returns a #${id} notaFiscal`;
-  }
-
-  updateNotaFiscalServico(
-    id: number,
-    updateNotaFiscalDto: UpdateNotaFiscalServicoDto,
-  ) {
-    return {
-      id,
-      updateNotaFiscalDto,
-    };
-  }
-
-  remove(id: number) {
-    return `This action removes a #${id} notaFiscal`;
+    return codigoVerificacao; // Retorna o código de verificação gerado
   }
 }

@@ -1,4 +1,6 @@
 import {
+  ArrayNotEmpty,
+  IsArray,
   IsEnum,
   IsNotEmpty,
   IsNumberString,
@@ -11,9 +13,9 @@ import {
 
 // Enum para tipos de recolhimento, caso seja necessário para validação
 export enum TipoRecolhimento {
-  MENSAL = 'MENSAL',
-  TRIMESTRAL = 'TRIMESTRAL',
-  ANUAL = 'ANUAL',
+  EMPRESA = 'EMPRESA',
+  AUTÔNOMO = 'AUTÔNOMO',
+  SOCIEDADES_DE_PROFICIONAIS = 'SOCIEDADES_DE_PROFICIONAIS',
 }
 export enum RegimeTributario {
   SIMPLES_NACIONAL = 'SIMPLES_NACIONAL',
@@ -96,7 +98,7 @@ export class CreateContribuinteDto {
 
   @IsEnum(TipoRecolhimento, {
     message:
-      'O tipo de recolhimento deve ser um dos seguintes: MENSAL, TRIMESTRAL, ANUAL.',
+      'O tipo de recolhimento deve ser um dos seguintes: Empresa, Autônomo, Sociedades de Proficionais.',
   })
   @IsOptional()
   tipo_recolhimento?: TipoRecolhimento;
@@ -107,4 +109,15 @@ export class CreateContribuinteDto {
   })
   @IsOptional()
   regime_tributario?: RegimeTributario;
+
+  @IsString({ message: 'O CNAE deve ser uma string.' })
+  @IsOptional()
+  cnae?: string;
+
+  @IsArray({ message: 'Os CNAEs Secundários devem ser uma lista de objetos.' })
+  @IsOptional()
+  @ArrayNotEmpty({
+    message: 'A lista de CNAEs Secundários não pode estar vazia.',
+  })
+  cnaesSecundarios?: { codigo: string; descricao: string }[];
 }

@@ -14,15 +14,16 @@ datasource db {
 }
 
 model Usuario {
-  id             Int            @id @default(autoincrement())
-  email          String         @unique
-  senha          String
-  e_contribuinte Boolean        @default(true)
-  role           Role           @default(CONTRIBUINTE)
-  contribuinte   Contribuinte?  @relation(fields: [contribuinteId], references: [id])
-  contribuinteId Int?           @unique // Adicionando a referência para o Contribuinte, mas tornando opcional
-  refresh_token  String?
-  RefreshToken   RefreshToken[]
+  id                             Int            @id @default(autoincrement())
+  email                          String         @unique
+  senha                          String
+  e_contribuinte                 Boolean        @default(true)
+  role                           Role           @default(CONTRIBUINTE)
+  isContribuinteCadastroCompleto Boolean        @default(false)
+  contribuinte                   Contribuinte?  @relation(fields: [contribuinteId], references: [id])
+  contribuinteId                 Int?           @unique // Adicionando a referência para o Contribuinte, mas tornando opcional
+  refresh_token                  String?
+  RefreshToken                   RefreshToken[]
 }
 
 enum Role {
@@ -45,11 +46,11 @@ model RefreshToken {
 }
 
 model Contribuinte {
-  id                  Int              @id @default(autoincrement())
+  id                  Int                @id @default(autoincrement())
   nome                String
-  razao_social        String           @unique
-  cnpj_cpf            String           @unique
-  logadouro           String? // Tornando opcional
+  razao_social        String             @unique
+  cnpj_cpf            String             @unique
+  logadouro           String?
   numero_casa         String?
   complemento         String?
   bairro              String?
@@ -60,11 +61,20 @@ model Contribuinte {
   municipio           String?
   inscricao_municipal String?
   pis_pasep_nit       String?
-  faturamento         String? // Caso não precise agora, tornar opcional
-  tipo_recolhimento   String? // Caso não precise agora, tornar opcional
-  regimeTributario    RegimeTributario @default(SIMPLES_NACIONAL) // Ex: SIMPLES_NACIONAL, LUCRO_PRESUMIDO, etc.
-  Usuario             Usuario?         @relation()
+  faturamento         String?
+  tipo_recolhimento   TipoRecolhimento   @default(AUTÔNOMO)
+  regimeTributario    RegimeTributario   @default(SIMPLES_NACIONAL)
+  status              StatusContribuinte @default(ATIVO)
+  cnae                String?
+  Usuario             Usuario?           @relation()
   NotaFiscal          NotaFiscal[]
+  CnaesSecundarios    CnaesSecundarios[]
+}
+
+enum TipoRecolhimento {
+  EMPRESA
+  AUTÔNOMO
+  SOCIEDADES_DE_PROFICIONAIS
 }
 
 enum RegimeTributario {
@@ -75,27 +85,52 @@ enum RegimeTributario {
   REGIME_DE_TRIBUTACAO_DO_SIMPLES_NACIONAL_PARA_MEI
 }
 
-model NotaFiscal {
-  id               Int              @id @default(autoincrement())
-  numero           String
-  serie            String
-  dataEmissao      DateTime
-  tipo             TipoNotaFiscal // Tipo da nota fiscal (serviço, produto, compra, etc.)
-  status           StatusNotaFiscal @default(EMITIDA) // Status da nota fiscal
-  naturezaOperacao String // Ex: SIMPLES NACIONAL, LUCRO PRESUMIDO, etc.
-  valorTotal       Float            @default(0.0) // Total da nota fiscal
-  contribuinteId   Int
-  contribuinte     Contribuinte     @relation(fields: [contribuinteId], references: [id])
-  tomadorId        Int // O tomador é a pessoa/empresa para quem o serviço é prestado
-  tomador          Tomador          @relation(fields: [tomadorId], references: [id])
-  servicos         Servico[] // Para notas fiscais de serviço (NFS-e)
-  produtos         Produto[] // Para notas fiscais de produto (NF-e)
-  compras          Compra[] // Para notas fiscais de compra
-  nfseDetalhes     NfseDetalhes? // Detalhes específicos da NFSe
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
+enum StatusContribuinte {
+  ATIVO
+  INATIVO
+  NÃO_LIBERADO
+}
 
-  @@unique([numero, serie, contribuinteId])
+model CnaesSecundarios {
+  id             Int          @id @default(autoincrement())
+  codigo         String
+  descricao      String
+  contribuinteId Int
+  contribuinte   Contribuinte @relation(fields: [contribuinteId], references: [id])
+}
+
+model NotaFiscal {
+  id                    Int                     @id @default(autoincrement())
+  numero                String
+  serie                 String
+  dataEmissao           DateTime
+  tipo                  TipoNotaFiscal
+  status                StatusNotaFiscal        @default(EMITIDA)
+  naturezaOperacao      String
+  valorTotal            Float                   @default(0.0)
+  chaveAcesso           String? // Código de verificação da NFSe
+  discriminacao         String // Descrição detalhada do(s) serviço(s)
+  issRetido             Boolean                 @default(false) // Indica se o ISS foi retido
+  contribuinteId        Int
+  contribuinte          Contribuinte            @relation(fields: [contribuinteId], references: [id])
+  tomadorId             Int
+  tomador               Tomador                 @relation(fields: [tomadorId], references: [id])
+  servicos              Servico[] // Serviços associados à nota fiscal
+  nfseDetalhes          NfseDetalhes? // Detalhes específicos da NFSe
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  Produto               Produto[]
+  Compra                Compra[]
+  NotaFiscalItemServico NotaFiscalItemServico[]
+}
+
+model NotaFiscalItemServico {
+  id            Int        @id @default(autoincrement())
+  notaFiscalId  Int
+  codigoServico String
+  notaFiscal    NotaFiscal @relation(fields: [notaFiscalId], references: [id])
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 }
 
 enum TipoNotaFiscal {
@@ -112,14 +147,14 @@ enum StatusNotaFiscal {
 
 model Tomador {
   id           Int          @id @default(autoincrement())
-  cpfCnpj      String       @unique // CPF ou CNPJ do tomador
-  nome         String // Nome ou razão social do tomador
-  endereco     String? // Endereço do tomador
-  municipio    String? // Município do tomador
-  uf           String? // UF do tomador
-  telefone     String? // Telefone do tomador
-  email        String? // Email do tomador
-  notasFiscais NotaFiscal[] // Notas fiscais associadas ao tomador
+  cpfCnpj      String       @unique
+  nome         String
+  endereco     String?
+  municipio    String?
+  uf           String?
+  telefone     String?
+  email        String?
+  notasFiscais NotaFiscal[]
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 }
@@ -135,13 +170,16 @@ model NfseDetalhes {
 }
 
 model Servico {
-  id           Int        @id @default(autoincrement())
-  descricao    String
-  valor        Float
-  notaFiscalId Int
-  notaFiscal   NotaFiscal @relation(fields: [notaFiscalId], references: [id])
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id                        Int        @id @default(autoincrement())
+  codigo                    String // Código do serviço
+  discriminacao             String // Descrição detalhada do serviço
+  valor                     Float // Valor do serviço
+  codigoTributacaoMunicipio String? // Código de tributação municipal (específico para cada serviço)
+  aliquota                  Float? // Alíquota do ISS (específica para cada serviço)
+  notaFiscalId              Int
+  notaFiscal                NotaFiscal @relation(fields: [notaFiscalId], references: [id])
+  createdAt                 DateTime   @default(now())
+  updatedAt                 DateTime   @updatedAt
 }
 
 model Produto {

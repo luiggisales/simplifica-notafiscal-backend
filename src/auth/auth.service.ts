@@ -225,6 +225,7 @@ export class AuthService {
         role: user.role,
         e_contribuinte: user.e_contribuinte,
         contribuinteId: user.contribuinteId,
+        isContribuinteCadastroCompleto: user.isContribuinteCadastroCompleto,
       };
     } catch (error) {
       throw new BadRequestException('Token inválido ou expirado');
@@ -232,7 +233,12 @@ export class AuthService {
   }
 
   // Gerar o token JWT
-  async generateToken(usuario: Omit<Usuario, 'refresh_token' | 'senha'>) {
+  async generateToken(
+    usuario: Omit<
+      Usuario,
+      'refresh_token' | 'senha' | 'isContribuinteCadastroCompleto'
+    >,
+  ) {
     const payload: JwtPayload = {
       id: usuario.id,
       email: usuario.email,
