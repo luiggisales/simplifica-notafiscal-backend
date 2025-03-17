@@ -63,6 +63,7 @@ export class AuthService {
       role: usuario.role,
       e_contribuinte: usuario.e_contribuinte,
       contribuinteId: Number(usuario.contribuinteId) || undefined,
+      isContribuinteCadastroCompleto: usuario.isContribuinteCadastroCompleto,
     };
 
     // Gera o refresh token com base no payload
@@ -233,18 +234,14 @@ export class AuthService {
   }
 
   // Gerar o token JWT
-  async generateToken(
-    usuario: Omit<
-      Usuario,
-      'refresh_token' | 'senha' | 'isContribuinteCadastroCompleto'
-    >,
-  ) {
+  async generateToken(usuario: Omit<Usuario, 'refresh_token' | 'senha'>) {
     const payload: JwtPayload = {
       id: usuario.id,
       email: usuario.email,
       role: usuario.role,
       e_contribuinte: usuario.e_contribuinte,
       contribuinteId: Number(usuario.contribuinteId) || undefined,
+      isContribuinteCadastroCompleto: usuario.isContribuinteCadastroCompleto,
     };
 
     return await this.jwtService.signAsync(payload);
@@ -323,6 +320,7 @@ export class AuthService {
         role: payload.role,
         e_contribuinte: payload.e_contribuinte,
         contribuinteId: payload.contribuinteId,
+        isContribuinteCadastroCompleto: payload.isContribuinteCadastroCompleto,
       });
 
       // Gera um novo refresh token
