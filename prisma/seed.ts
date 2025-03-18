@@ -1,6 +1,7 @@
 import { PrismaClient, Role } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import 'dotenv/config';
+import { servicosCnaes } from './data/servicos-cnaes';
 
 const prisma = new PrismaClient();
 
@@ -31,6 +32,19 @@ async function main() {
     console.log('Usuário admin criado com sucesso');
   } else {
     console.log('Usuário admin já existe');
+  }
+
+  // Popula a tabela ServicoCnae com dados iniciais
+  const servicosCnaeExistentes = await prisma.servicoCnae.findMany();
+  if (servicosCnaeExistentes.length === 0) {
+    await prisma.servicoCnae.createMany({
+      data: servicosCnaes,
+      skipDuplicates: true,
+    });
+
+    console.log('Tabela ServicoCnae populada com sucesso');
+  } else {
+    console.log('Tabela ServicoCnae já contém dados');
   }
 }
 

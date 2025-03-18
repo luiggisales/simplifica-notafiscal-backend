@@ -1,12 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  ParseIntPipe,
-  Post,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { Role, Usuario } from '@prisma/client';
 import { RoleDecorator } from 'src/auth/decorators/role.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt.guard';
@@ -29,15 +21,12 @@ export class NotaFiscalController {
     return await this.nfseService.create(usuario, createNotaFiscalServicoDto);
   }
 
-  @Get('/servico')
+  @Get('/servico-perimitidos')
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
-  async findAllNFSe() {
-    return await this.nfseService.findAll();
-  }
-
-  @Get('/servico/:id')
-  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
-  async findOneNFSe(@Param('id', ParseIntPipe) id: number) {
-    return await this.nfseService.findOne(id);
+  async getServicosPermitidos(
+    @UsuarioDecorator() usuario: Usuario,
+    @Body() createNotaFiscalServicoDto: CreateNotaFiscalServicoDto,
+  ) {
+    return await this.nfseService.create(usuario, createNotaFiscalServicoDto);
   }
 }

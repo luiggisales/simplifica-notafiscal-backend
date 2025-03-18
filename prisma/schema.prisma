@@ -50,10 +50,11 @@ model Contribuinte {
   nome                String
   razao_social        String             @unique
   cnpj_cpf            String             @unique
-  logadouro           String?
+  logradouro          String?
   numero_casa         String?
   complemento         String?
   bairro              String?
+  codigo_municipio    Int?
   cep                 String?
   telefone_comercial  String?
   telefone_celular    String?
@@ -63,7 +64,7 @@ model Contribuinte {
   pis_pasep_nit       String?
   faturamento         String?
   tipo_recolhimento   TipoRecolhimento   @default(AUTÔNOMO)
-  regimeTributario    RegimeTributario   @default(SIMPLES_NACIONAL)
+  regime_tributario    RegimeTributario   @default(SIMPLES_NACIONAL)
   status              StatusContribuinte @default(ATIVO)
   cnae                String?
   Usuario             Usuario?           @relation()
@@ -74,7 +75,7 @@ model Contribuinte {
 enum TipoRecolhimento {
   EMPRESA
   AUTÔNOMO
-  SOCIEDADES_DE_PROFICIONAIS
+  SOCIEDADES_DE_PROFISSIONAIS
 }
 
 enum RegimeTributario {
@@ -108,15 +109,20 @@ model NotaFiscal {
   status                StatusNotaFiscal        @default(EMITIDA)
   naturezaOperacao      String
   valorTotal            Float                   @default(0.0)
-  chaveAcesso           String? // Código de verificação da NFSe
-  discriminacao         String // Descrição detalhada do(s) serviço(s)
-  issRetido             Boolean                 @default(false) // Indica se o ISS foi retido
+  chaveAcesso           String?
+  discriminacao         String
+  issRetido             Boolean                 @default(false)
+  pisRetido             Boolean                 @default(false) // Retenção de PIS
+  cofinsRetido          Boolean                 @default(false) // Retenção de COFINS
+  inssRetido            Boolean                 @default(false) // Retenção de INSS
+  irRetido              Boolean                 @default(false) // Retenção de IRPJ
+  csllRetido            Boolean                 @default(false) // Retenção de CSLL
   contribuinteId        Int
   contribuinte          Contribuinte            @relation(fields: [contribuinteId], references: [id])
   tomadorId             Int
   tomador               Tomador                 @relation(fields: [tomadorId], references: [id])
-  servicos              Servico[] // Serviços associados à nota fiscal
-  nfseDetalhes          NfseDetalhes? // Detalhes específicos da NFSe
+  servicos              Servico[]
+  nfseDetalhes          NfseDetalhes?
   createdAt             DateTime                @default(now())
   updatedAt             DateTime                @updatedAt
   Produto               Produto[]
@@ -148,8 +154,16 @@ enum StatusNotaFiscal {
 model Tomador {
   id           Int          @id @default(autoincrement())
   cpfCnpj      String       @unique
+  razaoSocial  String
   nome         String
+  tipoPessoa   TipoPessoa   @default(JURIDICA)
   endereco     String?
+  numero       String?
+  bairro       String?
+  codigo_municipio    Int?
+  cidade       String?
+  estado       String?
+  cep          String?
   municipio    String?
   uf           String?
   telefone     String?
@@ -157,6 +171,11 @@ model Tomador {
   notasFiscais NotaFiscal[]
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
+}
+
+enum TipoPessoa {
+  FISICA
+  JURIDICA
 }
 
 model NfseDetalhes {
@@ -169,17 +188,44 @@ model NfseDetalhes {
   updatedAt         DateTime   @updatedAt
 }
 
+model ImpostosServico {
+  id           Int      @id @default(autoincrement())
+  servicoId    Int      @unique
+  servico      Servico  @relation(fields: [servicoId], references: [id])
+  valorIss     Float    @default(0.0)
+  valorPis     Float    @default(0.0)
+  valorCofins  Float    @default(0.0)
+  valorInss    Float    @default(0.0)
+  valorIr      Float    @default(0.0)
+  valorCsll    Float    @default(0.0)
+  valorLiquido Float    @default(0.0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 model Servico {
-  id                        Int        @id @default(autoincrement())
-  codigo                    String // Código do serviço
-  discriminacao             String // Descrição detalhada do serviço
-  valor                     Float // Valor do serviço
-  codigoTributacaoMunicipio String? // Código de tributação municipal (específico para cada serviço)
-  aliquota                  Float? // Alíquota do ISS (específica para cada serviço)
+  id                        Int              @id @default(autoincrement())
+  codigo                    String
+  discriminacao             String
+  valor                     Float
+  codigoTributacaoMunicipio String?
+  aliquota                  Float?
+  valorDeducoes             Float?           @default(0.0)
   notaFiscalId              Int
-  notaFiscal                NotaFiscal @relation(fields: [notaFiscalId], references: [id])
-  createdAt                 DateTime   @default(now())
-  updatedAt                 DateTime   @updatedAt
+  notaFiscal                NotaFiscal       @relation(fields: [notaFiscalId], references: [id])
+  impostos                  ImpostosServico? @relation()
+  createdAt                 DateTime         @default(now())
+  updatedAt                 DateTime         @updatedAt
+}
+
+model ServicoCnae {
+  id             Int      @id @default(autoincrement())
+  codigoServico  String   @unique // Ex.: "13.03"
+  descricao      String // Descrição do serviço conforme a Lista
+  cnaes          String[] // Lista de CNAEs associados (ex.: ["3299003", "3299004"])
+  aliquotaMaxima Float    @default(5.0) // Alíquota máxima padrão de 5% (Art. 8º, II)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model Produto {

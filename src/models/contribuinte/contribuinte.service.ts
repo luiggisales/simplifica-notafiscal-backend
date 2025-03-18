@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma, RegimeTributario } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
 import {
@@ -26,11 +26,11 @@ export class ContribuinteService {
     });
 
     if (!usuario) {
-      throw new UnauthorizedException('Usuário nao encontrado');
+      throw new BadRequestException('Usuário nao encontrado');
     }
 
     if (usuario?.contribuinte) {
-      throw new UnauthorizedException('Usuario já possui um contribuinte');
+      throw new BadRequestException('Usuario já possui um contribuinte');
     }
 
     // Validar se o contribuinte já existe
@@ -41,7 +41,7 @@ export class ContribuinteService {
     });
 
     if (contribuinte) {
-      throw new UnauthorizedException('Contribuinte já cadastrado');
+      throw new BadRequestException('Contribuinte já cadastrado');
     }
 
     // Garantir que todos os campos obrigatórios sejam strings
@@ -50,10 +50,11 @@ export class ContribuinteService {
         nome: createContribuinteDto.nome,
         razao_social: createContribuinteDto.razao_social,
         cnpj_cpf: createContribuinteDto.cnpj_cpf,
-        logadouro: createContribuinteDto.logadouro || '',
+        logradouro: createContribuinteDto.logradouro || '',
         numero_casa: createContribuinteDto.numero_casa || '',
         complemento: createContribuinteDto.complemento || '',
         bairro: createContribuinteDto.bairro || '',
+        codigo_municipio: createContribuinteDto.codigo_municipio || null,
         cep: createContribuinteDto.cep || '',
         telefone_comercial: createContribuinteDto.telefone_comercial || '',
         telefone_celular: createContribuinteDto.telefone_celular || '',
@@ -65,7 +66,7 @@ export class ContribuinteService {
         tipo_recolhimento:
           (createContribuinteDto.tipo_recolhimento as TipoRecolhimento) ||
           ('' as TipoRecolhimento),
-        regimeTributario:
+        regime_tributario:
           (createContribuinteDto.regime_tributario as RegimeTributario) ||
           ('' as RegimeTributario),
         cnae: createContribuinteDto.cnae || '',

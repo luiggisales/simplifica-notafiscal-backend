@@ -3,6 +3,7 @@ import {
   IsArray,
   IsEnum,
   IsNotEmpty,
+  IsNumber,
   IsNumberString,
   IsOptional,
   IsPhoneNumber,
@@ -11,12 +12,12 @@ import {
   Matches,
 } from 'class-validator';
 
-// Enum para tipos de recolhimento, caso seja necessário para validação
 export enum TipoRecolhimento {
   EMPRESA = 'EMPRESA',
   AUTÔNOMO = 'AUTÔNOMO',
-  SOCIEDADES_DE_PROFICIONAIS = 'SOCIEDADES_DE_PROFICIONAIS',
+  SOCIEDADES_DE_PROFISSIONAIS = 'SOCIEDADES_DE_PROFISSIONAIS',
 }
+
 export enum RegimeTributario {
   SIMPLES_NACIONAL = 'SIMPLES_NACIONAL',
   LUCRO_PRESUMIDO = 'LUCRO_PRESUMIDO',
@@ -36,14 +37,15 @@ export class CreateContribuinteDto {
 
   @IsString({ message: 'O CNPJ ou CPF deve ser uma string.' })
   @IsNotEmpty({ message: 'O CNPJ ou CPF é obrigatório.' })
-  @Matches(/^\d{3}\.\d{3}\.\d{3}-\d{2}$/, {
-    message: 'O CNPJ ou CPF está no formato inválido.',
+  @Matches(/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$|^\d{3}\.\d{3}\.\d{3}-\d{2}$/, {
+    message:
+      'O CNPJ ou CPF está no formato inválido. Use xx.xxx.xxx/xxxx-xx para CNPJ ou xxx.xxx.xxx-xx para CPF.',
   })
   cnpj_cpf: string;
 
   @IsString({ message: 'O logradouro deve ser uma string.' })
   @IsOptional()
-  logadouro?: string;
+  logradouro?: string;
 
   @IsString({ message: 'O número da casa deve ser uma string.' })
   @IsOptional()
@@ -56,6 +58,11 @@ export class CreateContribuinteDto {
   @IsString({ message: 'O bairro deve ser uma string.' })
   @IsOptional()
   bairro?: string;
+
+  @IsNumber({}, { message: 'O código do município deve ser um número.' })
+  @IsOptional()
+  @IsPositive({ message: 'O código do município deve ser um valor positivo.' })
+  codigo_municipio?: number;
 
   @IsString({ message: 'O CEP deve ser uma string.' })
   @IsOptional()
@@ -98,14 +105,14 @@ export class CreateContribuinteDto {
 
   @IsEnum(TipoRecolhimento, {
     message:
-      'O tipo de recolhimento deve ser um dos seguintes: Empresa, Autônomo, Sociedades de Proficionais.',
+      'O tipo de recolhimento deve ser um dos seguintes: EMPRESA, AUTÔNOMO, SOCIEDADES_DE_PROFISSIONAIS.',
   })
   @IsOptional()
   tipo_recolhimento?: TipoRecolhimento;
 
   @IsEnum(RegimeTributario, {
     message:
-      'O regime tributário deve ser um dos seguintes: SIMPLES_NACIONAL, LUCRO_PRESUMIDO, LUCRO_REAL, MEI, REGIME_DE_TRIBUTAÇÃO_DO_SIMPLES_NACIONAL_PARA_MEI.',
+      'O regime tributário deve ser um dos seguintes: SIMPLES_NACIONAL, LUCRO_PRESUMIDO, LUCRO_REAL, MEI, REGIME_DE_TRIBUTACAO_DO_SIMPLES_NACIONAL_PARA_MEI.',
   })
   @IsOptional()
   regime_tributario?: RegimeTributario;

@@ -1,7 +1,8 @@
+/* eslint-disable @typescript-eslint/no-unsafe-return */
 import {
   BadRequestException,
   Injectable,
-  NotFoundException,
+  InternalServerErrorException,
 } from '@nestjs/common';
 import { Role, Usuario } from '@prisma/client';
 import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
@@ -20,7 +21,6 @@ export class NFSeService {
     usuario: Usuario,
     contribuinteId: number,
   ) {
-    // Verifica se o usuário é um contribuinte e se o contribuinteId pertence a ele
     if (
       usuario.role === Role.CONTRIBUINTE &&
       usuario.contribuinteId !== contribuinteId
@@ -29,206 +29,369 @@ export class NFSeService {
         'Você não pode manipular notas fiscais de outros contribuintes.',
       );
     }
-
-    // Verifica se o contribuinte existe no banco de dados
     const contribuinte = await this.prisma.contribuinte.findUnique({
       where: { id: contribuinteId },
+      include: { CnaesSecundarios: true, Usuario: true },
     });
+    if (!contribuinte) {
+      throw new BadRequestException('Contribuinte não encontrado.');
+    }
+    if (contribuinte.status !== 'ATIVO') {
+      throw new BadRequestException(
+        'Contribuinte inativo, não pode emitir NFS-e.',
+      );
+    }
+    return contribuinte;
+  }
 
+  async getServicosPermitidos(contribuinteId: number) {
+    const contribuinte = await this.prisma.contribuinte.findUnique({
+      where: { id: contribuinteId },
+      include: { CnaesSecundarios: true },
+    });
     if (!contribuinte) {
       throw new BadRequestException('Contribuinte não encontrado.');
     }
 
-    return contribuinte;
+    const cnaes = [
+      contribuinte.cnae,
+      ...contribuinte.CnaesSecundarios.map((c) => c.codigo),
+    ].filter((cnae): cnae is string => cnae !== null);
+
+    if (cnaes.length === 0) {
+      throw new BadRequestException('Nenhum CNAE associado ao contribuinte.');
+    }
+
+    return this.prisma.servicoCnae.findMany({
+      where: { cnaes: { hasSome: cnaes } },
+    });
   }
 
   async create(
     usuario: Usuario,
     createNotaFiscalServicoDto: CreateNotaFiscalServicoDto,
   ) {
-    // Inicia a transação
-    const transaction = await this.prisma.$transaction(async (prisma) => {
-      // Verifica o contribuinte
-      const contribuinte = await this.verificarContribuinte(
-        usuario,
-        createNotaFiscalServicoDto.contribuinteId,
-      );
-
-      // Verifica se já existe uma nota fiscal com o mesmo número e série para o mesmo contribuinte
-      const notaFiscalExistente = await prisma.notaFiscal.findFirst({
-        where: {
-          numero: createNotaFiscalServicoDto.numero,
-          serie: createNotaFiscalServicoDto.serie,
-          contribuinteId: createNotaFiscalServicoDto.contribuinteId,
-        },
-      });
-
-      if (notaFiscalExistente) {
-        throw new BadRequestException(
-          'Já existe uma nota fiscal com o mesmo número e série para este contribuinte.',
+    try {
+      return await this.prisma.$transaction(async (prisma) => {
+        const contribuinte = await this.verificarContribuinte(
+          usuario,
+          createNotaFiscalServicoDto.contribuinteId,
         );
-      }
 
-      // Calcula o valor total da nota fiscal
-      const valorTotal = createNotaFiscalServicoDto.servicos.reduce(
-        (total, servico) => total + servico.valor,
-        0,
-      );
+        const cnaesSecundarios = await prisma.cnaesSecundarios.findMany({
+          where: { contribuinteId: contribuinte.id },
+        });
+        const cnaes = [
+          contribuinte.cnae,
+          ...cnaesSecundarios.map((c) => c.codigo),
+        ].filter((cnae): cnae is string => cnae !== null);
 
-      // Cria ou encontra o tomador
-      let tomador = await prisma.tomador.findUnique({
-        where: { cpfCnpj: createNotaFiscalServicoDto.tomador.cpfCnpj },
-      });
+        const servicosPermitidos = await prisma.servicoCnae.findMany({
+          where: { cnaes: { hasSome: cnaes.length > 0 ? cnaes : [] } },
+        });
 
-      if (!tomador) {
-        // Se o tomador não existir, cria um novo
-        tomador = await prisma.tomador.create({
-          data: {
-            cpfCnpj: createNotaFiscalServicoDto.tomador.cpfCnpj,
-            nome: createNotaFiscalServicoDto.tomador.nome,
-            endereco: createNotaFiscalServicoDto.tomador.endereco,
-            municipio: createNotaFiscalServicoDto.tomador.municipio,
-            uf: createNotaFiscalServicoDto.tomador.uf,
-            telefone: createNotaFiscalServicoDto.tomador.telefone,
-            email: createNotaFiscalServicoDto.tomador.email,
+        const servicosPermitidosCodigos = servicosPermitidos.map(
+          (s) => s.codigoServico,
+        );
+        const servicosInformados = createNotaFiscalServicoDto.servicos.map(
+          (s) => s.codigo,
+        );
+
+        const servicosInvalidos = servicosInformados.filter(
+          (s) => !servicosPermitidosCodigos.includes(s),
+        );
+        if (servicosInvalidos.length > 0) {
+          throw new BadRequestException(
+            `Serviços inválidos para os CNAEs do contribuinte: ${servicosInvalidos.join(', ')}`,
+          );
+        }
+
+        createNotaFiscalServicoDto.servicos =
+          createNotaFiscalServicoDto.servicos.map((servico) => {
+            const servicoCnae = servicosPermitidos.find(
+              (s) => s.codigoServico === servico.codigo,
+            );
+            if (!servicoCnae) {
+              throw new BadRequestException(
+                `Serviço ${servico.codigo} não encontrado nos permitidos.`,
+              );
+            }
+            if (servico.valor <= 0) {
+              throw new BadRequestException(
+                `Valor do serviço ${servico.codigo} deve ser maior que zero.`,
+              );
+            }
+            if (
+              servico.aliquota &&
+              (servico.aliquota < 0 ||
+                servico.aliquota > servicoCnae.aliquotaMaxima)
+            ) {
+              throw new BadRequestException(
+                `Alíquota do serviço ${servico.codigo} inválida.`,
+              );
+            }
+
+            return {
+              ...servico,
+              aliquota: servico.aliquota ?? servicoCnae.aliquotaMaxima,
+              discriminacao: servico.discriminacao ?? servicoCnae.descricao,
+              codigoTributacaoMunicipio:
+                servico.codigoTributacaoMunicipio ?? servico.codigo,
+              valorDeducoes: servico.valorDeducoes ?? 0,
+            };
+          });
+
+        const notaFiscalExistente = await prisma.notaFiscal.findFirst({
+          where: {
+            numero: createNotaFiscalServicoDto.numero,
+            serie: createNotaFiscalServicoDto.serie,
+            contribuinteId: createNotaFiscalServicoDto.contribuinteId,
           },
         });
-      }
+        if (notaFiscalExistente) {
+          throw new BadRequestException('Nota fiscal já existe.');
+        }
 
-      // Gera a chave de acesso para a NFSe
-      const chaveAcesso = await this.notafiscalService.gerarChaveNFSe(
-        'SERVICO', // Tipo de nota fiscal
-        createNotaFiscalServicoDto.numero,
-        createNotaFiscalServicoDto.serie,
-        '1', // Tipo de emissão (1 - Normal)
-        createNotaFiscalServicoDto.contribuinteId,
-      );
+        const faturamento = parseFloat(contribuinte.faturamento || '0');
+        const tipoTomador = createNotaFiscalServicoDto.tomador.tipoPessoa;
 
-      // Verifica se todos os serviços possuem o mesmo código de tributação e alíquota
-      const codigosTributacao = createNotaFiscalServicoDto.servicos.map(
-        (servico) => servico.codigoTributacaoMunicipio,
-      );
-      const aliquotas = createNotaFiscalServicoDto.servicos.map(
-        (servico) => servico.aliquota,
-      );
+        const valorTotal = createNotaFiscalServicoDto.servicos.reduce(
+          (total, servico) =>
+            total + (servico.valor - (servico.valorDeducoes || 0)),
+          0,
+        );
+        if (valorTotal <= 0) {
+          throw new BadRequestException(
+            'Valor total da nota deve ser maior que zero após deduções.',
+          );
+        }
 
-      // Verifica se os códigos de tributação e as alíquotas são diferentes entre os serviços
-      const temCodigosTributacaoDiferentes =
-        new Set(codigosTributacao).size > 1;
-      const temAliquotasDiferentes = new Set(aliquotas).size > 1;
-
-      if (temCodigosTributacaoDiferentes) {
-        console.warn('Os serviços possuem diferentes códigos de tributação.');
-      }
-      if (temAliquotasDiferentes) {
-        console.warn('Os serviços possuem diferentes alíquotas.');
-      }
-
-      // Cria a nota fiscal no banco de dados
-      const notaFiscal = await prisma.notaFiscal.create({
-        data: {
-          numero: createNotaFiscalServicoDto.numero,
-          serie: createNotaFiscalServicoDto.serie,
-          dataEmissao: new Date(),
-          tipo: 'SERVICO',
-          status: 'EMITIDA',
-          naturezaOperacao: createNotaFiscalServicoDto.naturezaOperacao,
-          valorTotal: valorTotal,
-          chaveAcesso: chaveAcesso, // Armazena a chave de acesso
-          discriminacao: createNotaFiscalServicoDto.discriminacao,
-          issRetido: createNotaFiscalServicoDto.issRetido || false,
-          contribuinteId: createNotaFiscalServicoDto.contribuinteId,
-          tomadorId: tomador.id,
-          servicos: {
-            create: createNotaFiscalServicoDto.servicos.map((servico) => ({
-              codigo: servico.codigo,
-              discriminacao: servico.discriminacao,
-              valor: servico.valor,
-              codigoTributacaoMunicipio: servico.codigoTributacaoMunicipio,
-              aliquota: servico.aliquota || 0,
+        const { servicosDetalhados, totalImposto } =
+          this.notafiscalService.calcularImpostos(
+            createNotaFiscalServicoDto.servicos.map((s) => ({
+              codigo: s.codigo,
+              discriminacao: s.discriminacao || '',
+              valor: s.valor,
+              aliquota: s.aliquota,
+              codigoTributacaoMunicipio: s.codigoTributacaoMunicipio,
+              valorDeducoes: s.valorDeducoes,
             })),
+            contribuinte.regime_tributario,
+            faturamento,
+            createNotaFiscalServicoDto.issRetido || false,
+            createNotaFiscalServicoDto.pisRetido || false,
+            createNotaFiscalServicoDto.cofinsRetido || false,
+            createNotaFiscalServicoDto.irRetido || false,
+            createNotaFiscalServicoDto.csllRetido || false,
+            createNotaFiscalServicoDto.inssRetido || false,
+            tipoTomador,
+            contribuinte.tipo_recolhimento,
+          );
+
+        if (
+          !servicosDetalhados ||
+          totalImposto === undefined ||
+          totalImposto < 0
+        ) {
+          throw new BadRequestException('Erro ao calcular impostos da NFS-e.');
+        }
+
+        let tomador = await prisma.tomador.findUnique({
+          where: { cpfCnpj: createNotaFiscalServicoDto.tomador.cpfCnpj },
+        });
+        if (!tomador) {
+          tomador = await prisma.tomador.create({
+            data: {
+              cpfCnpj: createNotaFiscalServicoDto.tomador.cpfCnpj,
+              razaoSocial: createNotaFiscalServicoDto.tomador.razaoSocial,
+              nome: createNotaFiscalServicoDto.tomador.nome,
+              tipoPessoa: createNotaFiscalServicoDto.tomador.tipoPessoa,
+              endereco: createNotaFiscalServicoDto.tomador.endereco || '',
+              numero: createNotaFiscalServicoDto.tomador.numero || '',
+              bairro: createNotaFiscalServicoDto.tomador.bairro || '',
+              codigo_municipio:
+                createNotaFiscalServicoDto.tomador.codigo_municipio || null,
+              cidade: createNotaFiscalServicoDto.tomador.cidade || '',
+              estado: createNotaFiscalServicoDto.tomador.estado || '',
+              cep: createNotaFiscalServicoDto.tomador.cep || '',
+              municipio: createNotaFiscalServicoDto.tomador.municipio || '',
+              uf: createNotaFiscalServicoDto.tomador.uf || '',
+              telefone: createNotaFiscalServicoDto.tomador.telefone || '',
+              email: createNotaFiscalServicoDto.tomador.email || '',
+            },
+          });
+        } else if (createNotaFiscalServicoDto.tomador.codigo_municipio) {
+          tomador = await prisma.tomador.update({
+            where: { id: tomador.id },
+            data: {
+              codigo_municipio:
+                createNotaFiscalServicoDto.tomador.codigo_municipio,
+            },
+          });
+        }
+
+        const chaveAcesso = this.notafiscalService.gerarChaveAcesso({
+          ufs: contribuinte.uf ?? 'SP',
+          anoMes: new Date().toISOString().slice(0, 7).replace('-', ''),
+          cnpj: contribuinte.cnpj_cpf.replace(/[^\d]+/g, ''),
+          modelo: '55',
+          serie: createNotaFiscalServicoDto.serie,
+          numero: createNotaFiscalServicoDto.numero,
+          tipoEmissao: '1',
+          tipoNotaFiscal: 'SERVICO',
+        });
+
+        const discriminacaoGeral =
+          createNotaFiscalServicoDto.discriminacao ||
+          servicosDetalhados.map((s) => s.descricao).join('; ');
+
+        const notaFiscal = await prisma.notaFiscal.create({
+          data: {
+            numero: createNotaFiscalServicoDto.numero,
+            serie: createNotaFiscalServicoDto.serie,
+            dataEmissao: new Date(),
+            tipo: 'SERVICO',
+            status: 'EMITIDA',
+            naturezaOperacao: createNotaFiscalServicoDto.naturezaOperacao,
+            valorTotal,
+            chaveAcesso,
+            discriminacao: discriminacaoGeral,
+            issRetido: createNotaFiscalServicoDto.issRetido || false,
+            pisRetido: createNotaFiscalServicoDto.pisRetido || false,
+            cofinsRetido: createNotaFiscalServicoDto.cofinsRetido || false,
+            irRetido: createNotaFiscalServicoDto.irRetido || false,
+            csllRetido: createNotaFiscalServicoDto.csllRetido || false,
+            inssRetido: createNotaFiscalServicoDto.inssRetido || false,
+            contribuinteId: createNotaFiscalServicoDto.contribuinteId,
+            tomadorId: tomador.id,
+            servicos: {
+              create: servicosDetalhados.map((servico) => ({
+                codigo: servico.codigo,
+                discriminacao: servico.descricao,
+                valor: servico.valorBase,
+                codigoTributacaoMunicipio: servico.codigoTributacaoMunicipio,
+                aliquota: servico.aliquota,
+                valorDeducoes: servico.valorDeducoes,
+                impostos: {
+                  create: {
+                    valorIss: servico.impostos.valorIss,
+                    valorPis: servico.impostos.valorPis,
+                    valorCofins: servico.impostos.valorCofins,
+                    valorInss: servico.impostos.valorInss,
+                    valorIr: servico.impostos.valorIr,
+                    valorCsll: servico.impostos.valorCsll,
+                    valorLiquido: servico.impostos.valorLiquido,
+                  },
+                },
+              })),
+            },
           },
-        },
-        include: {
-          servicos: true,
-          tomador: true,
-        },
+          include: {
+            servicos: { include: { impostos: true } },
+            tomador: true,
+          },
+        });
+
+        const codigoVerificacao =
+          this.notafiscalService.gerarCodigoVerificacao();
+
+        let xmlNFSe: string;
+        try {
+          xmlNFSe = generateXmlNFSe({
+            numero: notaFiscal.numero,
+            serie: notaFiscal.serie,
+            dataEmissao: notaFiscal.dataEmissao,
+            naturezaOperacao: notaFiscal.naturezaOperacao,
+            prestador: {
+              nome: contribuinte.nome,
+              razao_social: contribuinte.razao_social,
+              cnpj_cpf: contribuinte.cnpj_cpf,
+              logradouro: contribuinte.logradouro || '',
+              numero_casa: contribuinte.numero_casa || '',
+              complemento: contribuinte.complemento || '',
+              bairro: contribuinte.bairro || '',
+              codigo_municipio: contribuinte.codigo_municipio || null,
+              cep: contribuinte.cep || '',
+              telefone_celular: contribuinte.telefone_celular || '',
+              telefone_comercial: contribuinte.telefone_comercial || '',
+              uf: contribuinte.uf || '',
+              municipio: contribuinte.municipio || '',
+              inscricao_municipal: contribuinte.inscricao_municipal || '',
+              pis_pasep_nit: contribuinte.pis_pasep_nit || '',
+              faturamento: contribuinte.faturamento || '',
+              tipo_recolhimento: contribuinte.tipo_recolhimento,
+              regime_tributario: contribuinte.regime_tributario,
+              status: contribuinte.status,
+              cnae: contribuinte.cnae,
+              usuario: contribuinte.Usuario ?? ({} as Usuario),
+            },
+            tomador: {
+              tipoPessoa: tomador.tipoPessoa,
+              cpfCnpj: tomador.cpfCnpj,
+              razaoSocial: tomador.razaoSocial,
+              nome: tomador.nome,
+              endereco: tomador.endereco || '',
+              numero: tomador.numero || '',
+              bairro: tomador.bairro || '',
+              codigo_municipio: tomador.codigo_municipio || null,
+              cidade: tomador.cidade || '',
+              estado: tomador.estado || '',
+              cep: tomador.cep || '',
+              municipio: tomador.municipio || '',
+              uf: tomador.uf || '',
+              telefone: tomador.telefone || '',
+              email: tomador.email || '',
+            },
+            servicos: servicosDetalhados,
+            valorTotal,
+            issRetido: createNotaFiscalServicoDto.issRetido || false,
+            pisRetido: createNotaFiscalServicoDto.pisRetido || false,
+            cofinsRetido: createNotaFiscalServicoDto.cofinsRetido || false,
+            irRetido: createNotaFiscalServicoDto.irRetido || false,
+            csllRetido: createNotaFiscalServicoDto.csllRetido || false,
+            inssRetido: createNotaFiscalServicoDto.inssRetido || false,
+            codigoVerificacao,
+          });
+        } catch (error) {
+          throw new BadRequestException(
+            'Erro ao gerar XML da NFS-e: ' + error.message,
+          );
+        }
+
+        await prisma.nfseDetalhes.create({
+          data: {
+            codigoVerificacao,
+            xml: xmlNFSe,
+            notaFiscalId: notaFiscal.id,
+          },
+        });
+
+        return {
+          message: 'Nota Fiscal de Serviço criada com sucesso.',
+          data: {
+            ...notaFiscal,
+            xml: xmlNFSe,
+            impostos: {
+              totalImposto,
+              servicosDetalhados: servicosDetalhados.map((s) => ({
+                codigo: s.codigo,
+                descricao: s.descricao,
+                valorBase: s.valorBase,
+                aliquota: s.aliquota,
+                impostos: s.impostos,
+                valorDeducoes: s.valorDeducoes,
+              })),
+            },
+          },
+        };
       });
-
-      // Gera o XML da NFSe
-      const xmlNFSe = generateXmlNFSe({
-        numero: notaFiscal.numero,
-        serie: notaFiscal.serie,
-        dataEmissao: notaFiscal.dataEmissao,
-        naturezaOperacao: notaFiscal.naturezaOperacao,
-        prestador: {
-          cnpj: contribuinte.cnpj_cpf,
-          inscricaoMunicipal: contribuinte.inscricao_municipal || '',
-          razaoSocial: contribuinte.razao_social,
-          endereco: contribuinte.logadouro || '',
-          municipio: contribuinte.municipio || '',
-          uf: contribuinte.uf || '',
-        },
-        tomador: {
-          cpfCnpj: tomador.cpfCnpj,
-          nome: tomador.nome,
-          endereco: tomador.endereco || '',
-          municipio: tomador.municipio || '',
-          uf: tomador.uf || '',
-        },
-        servicos: createNotaFiscalServicoDto.servicos,
-        valorTotal: valorTotal,
-      });
-
-      // Salva o XML gerado no banco de dados
-      await prisma.nfseDetalhes.create({
-        data: {
-          codigoVerificacao: this.notafiscalService.gerarCodigoVerificacao(), // Código de verificação (gerado aleatoriamente)
-          xml: xmlNFSe,
-          notaFiscalId: notaFiscal.id,
-        },
-      });
-
-      return {
-        message: 'Nota Fiscal de Serviço criada com sucesso.',
-        data: {
-          ...notaFiscal,
-          xml: xmlNFSe,
-        },
-      };
-    });
-
-    return transaction; // Retorna o resultado da transação
-  }
-
-  async findAll() {
-    return await this.prisma.notaFiscal.findMany({
-      where: {
-        tipo: 'SERVICO',
-      },
-    });
-  }
-
-  async findOne(id: number) {
-    const notaFiscal = await this.prisma.notaFiscal.findUnique({
-      where: {
-        id,
-        tipo: 'SERVICO',
-      },
-      include: {
-        tomador: true,
-        servicos: true,
-        contribuinte: true,
-        nfseDetalhes: true,
-      },
-    });
-
-    if (!notaFiscal) {
-      throw new NotFoundException(`Nota fiscal com id: ${id} não econtrada`);
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+      throw new InternalServerErrorException(
+        'Erro ao criar NFS-e: ' + error.message,
+      );
     }
-
-    return {
-      data: notaFiscal,
-    };
   }
 }
