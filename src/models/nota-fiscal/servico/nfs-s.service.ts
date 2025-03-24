@@ -4,10 +4,11 @@ import {
   Injectable,
   InternalServerErrorException,
 } from '@nestjs/common';
-import { Role, Usuario } from '@prisma/client';
+import { Prisma, Role, Usuario } from '@prisma/client';
 import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateNotaFiscalServicoDto } from '../dto/servico/create-nfs-e.dto';
+import { FindAllNfseDto } from '../dto/servico/find-all-nfs-e.dto';
 import { NotaFiscalService } from '../nota-fiscal.service';
 
 @Injectable()
@@ -393,5 +394,132 @@ export class NFSeService {
         'Erro ao criar NFS-e: ' + error.message,
       );
     }
+  }
+
+  async findAll(
+    {
+      page = 1,
+      pageSize = 10,
+      search,
+      dataInicio,
+      dataFim,
+      situacao,
+      orderBy = 'dataEmissao',
+      orderDirection = 'desc',
+    }: FindAllNfseDto,
+    usuario?: Usuario,
+  ) {
+    if (dataInicio && dataFim && new Date(dataInicio) > new Date(dataFim)) {
+      throw new BadRequestException(
+        'dataInicio não pode ser maior que dataFim',
+      );
+    }
+
+    // Calcula o número de registros a pular (skip)
+    const skip = (page - 1) * pageSize;
+
+    // Monta as condições de filtro (where)
+    const where: Prisma.NotaFiscalWhereInput = {};
+
+    // Filtro por contribuinte logado (se não for ADMIN ou GESTOR)
+    if (usuario && usuario.role !== 'ADMIN' && usuario.role !== 'GESTOR') {
+      if (!usuario.contribuinteId) {
+        throw new BadRequestException(
+          'Usuário não está associado a um contribuinte',
+        );
+      }
+      where.contribuinteId = usuario.contribuinteId;
+    }
+
+    // Filtro por search (busca no nome ou CNPJ/CPF do contribuinte)
+    if (search) {
+      const trimmedSearch = search.trim();
+      if (trimmedSearch) {
+        const searchTerms = trimmedSearch.split(/\s+/);
+        where.OR = searchTerms.map((term) => ({
+          contribuinte: {
+            OR: [
+              { nome: { contains: term, mode: 'insensitive' } },
+              { cnpj_cpf: { contains: term, mode: 'insensitive' } },
+            ],
+          },
+        }));
+      }
+    }
+
+    // Filtro por período (dataEmissao entre dataInicio e dataFim)
+    if (dataInicio || dataFim) {
+      where.dataEmissao = {};
+      if (dataInicio) {
+        const startDate = new Date(dataInicio);
+        startDate.setHours(0, 0, 0, 0);
+        where.dataEmissao.gte = startDate;
+      }
+      if (dataFim) {
+        const endDate = new Date(dataFim);
+        endDate.setHours(23, 59, 59, 999);
+        where.dataEmissao.lte = endDate;
+      }
+    }
+
+    // Filtro por situação
+    if (situacao) {
+      where.status = situacao;
+    }
+
+    // Busca os registros com paginação e filtros
+    const notasFiscais = await this.prisma.notaFiscal.findMany({
+      where,
+      skip,
+      take: Number(pageSize),
+      include: {
+        contribuinte: {
+          include: {
+            Usuario: true,
+          },
+        },
+        nfseDetalhes: true,
+        NotaFiscalItemServico: true,
+        tomador: true,
+        servicos: true,
+      },
+      orderBy: {
+        [orderBy]: orderDirection,
+      },
+    });
+
+    const total = await this.prisma.notaFiscal.count({ where });
+
+    const totalPages = Math.ceil(total / pageSize);
+
+    return {
+      data: notasFiscais,
+      total,
+      totalPages,
+      currentPage: page,
+      pageSize,
+    };
+  }
+
+  async findOne(id: number) {
+    const notafiscal = await this.prisma.notaFiscal.findUnique({
+      where: {
+        id,
+      },
+      include: {
+        contribuinte: true,
+        tomador: true,
+        servicos: true,
+        nfseDetalhes: true,
+      },
+    });
+
+    if (!notafiscal) {
+      throw new BadRequestException('NFS-e nao encontrada');
+    }
+
+    return {
+      data: notafiscal,
+    };
   }
 }
