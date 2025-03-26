@@ -1,5 +1,14 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
-import { RegimeTributario, TipoRecolhimento } from '@prisma/client';
+// src/modules/nota-fiscal/nota-fiscal.service.ts
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  RegimeTributario,
+  TipoNotaFiscal,
+  TipoRecolhimento,
+} from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { FAIXAS_SIMPLES_NACIONAL } from './data/faixas-simples-nacional';
 import { SERVICOS_COM_RETENCAO_INSS } from './data/servicos-retencao-inss';
@@ -16,6 +25,109 @@ interface ServicoParcial {
 @Injectable()
 export class NotaFiscalService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async getServicosPermitidos(contribuinteId: number) {
+    const contribuinte = await this.prisma.contribuinte.findUnique({
+      where: { id: contribuinteId },
+      include: { CnaesSecundarios: true },
+    });
+
+    if (!contribuinte) {
+      throw new NotFoundException('Contribuinte não encontrado.');
+    }
+
+    const cnaes = [
+      contribuinte.cnae,
+      ...contribuinte.CnaesSecundarios.map((c) => c.codigo),
+    ].filter((cnae): cnae is string => cnae !== null);
+
+    if (cnaes.length === 0) {
+      throw new BadRequestException('Nenhum CNAE associado ao contribuinte.');
+    }
+
+    return this.prisma.servicoCnae.findMany({
+      where: { cnaes: { hasSome: cnaes } },
+    });
+  }
+
+  async validarServico(
+    contribuinteId: number,
+    codigoServico: string,
+  ): Promise<void> {
+    const servicosPermitidos = await this.getServicosPermitidos(contribuinteId);
+    const servicoValido = servicosPermitidos.find(
+      (servico) => servico.codigoServico === codigoServico,
+    );
+
+    if (!servicoValido) {
+      throw new BadRequestException(
+        `O serviço com código ${codigoServico} não é permitido para os CNAEs do contribuinte.`,
+      );
+    }
+  }
+
+  async gerarNumeroESerie(contribuinteId: number, tipoNotaFiscal: string) {
+    // Define a série com base no tipo de nota fiscal
+    const prefixoSerie = tipoNotaFiscal === 'SERVICO' ? 'NFS' : 'NF';
+
+    // Busca a última nota fiscal do contribuinte pra determinar o próximo número e série
+    const ultimaNota = await this.prisma.notaFiscal.findFirst({
+      where: {
+        contribuinteId,
+        tipo: tipoNotaFiscal as TipoNotaFiscal,
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+      select: {
+        numero: true,
+        serie: true,
+      },
+    });
+
+    let numero: string;
+    let serie: string;
+
+    if (ultimaNota) {
+      // Incrementa o número
+      const ultimoNumero = parseInt(ultimaNota.numero, 10);
+      numero = (ultimoNumero + 1).toString().padStart(9, '0');
+
+      // Verifica se a série precisa ser incrementada (ex.: NFS001, NFS002, etc.)
+      const match = ultimaNota.serie.match(/^NFS(\d+)$/);
+      if (match) {
+        const sufixoSerie = parseInt(match[1], 10);
+        // Se o número ultrapassar 999999999, incrementa a série
+        if (ultimoNumero >= 999999999) {
+          serie = `${prefixoSerie}${(sufixoSerie + 1).toString().padStart(3, '0')}`;
+          numero = '000000001'; // Reseta o número
+        } else {
+          serie = ultimaNota.serie;
+        }
+      } else {
+        serie = `${prefixoSerie}001`;
+      }
+    } else {
+      // Primeira nota fiscal do contribuinte
+      numero = '000000001';
+      serie = `${prefixoSerie}001`;
+    }
+
+    // Verifica se a combinação numero/serie já existe (pra evitar duplicatas)
+    const notaExistente = await this.prisma.notaFiscal.findFirst({
+      where: {
+        numero,
+        serie,
+        contribuinteId,
+      },
+    });
+
+    if (notaExistente) {
+      throw new BadRequestException('Combinação de número e série já existe.');
+    }
+
+    return { numero, serie };
+  }
 
   calcularDV(chaveParcial: string): number {
     const pesos = Array(43)
@@ -80,7 +192,8 @@ export class NotaFiscalService {
     return faixa ? faixa.aliquota : 0;
   }
 
-  calcularImpostos(
+  async calcularImpostos(
+    contribuinteId: number,
     servicos: ServicoParcial[],
     regimeTributario: RegimeTributario,
     faturamento: number,
@@ -92,8 +205,18 @@ export class NotaFiscalService {
     inssRetido: boolean = false,
     tipoTomador: 'FISICA' | 'JURIDICA' = 'JURIDICA',
     tipoRecolhimento: TipoRecolhimento = 'EMPRESA',
-  ): { servicosDetalhados: any[]; totalImposto: number } {
+  ): Promise<{
+    servicosDetalhados: any[];
+    totalImposto: number;
+    totalImpostosDevidos: number;
+  }> {
+    // Valida se os serviços são permitidos pros CNAEs do contribuinte
+    for (const servico of servicos) {
+      await this.validarServico(contribuinteId, servico.codigo);
+    }
+
     let totalImposto = 0;
+    let totalImpostosDevidos = 0;
 
     const aliquotasFederais = {
       PIS: 0.65,
@@ -102,6 +225,9 @@ export class NotaFiscalService {
       IRPJ: 1.5,
       CSLL: 1.0,
     };
+
+    // Busca os serviços permitidos pra pegar a alíquota máxima
+    const servicosPermitidos = await this.getServicosPermitidos(contribuinteId);
 
     const servicosDetalhados = servicos.map((servico) => {
       const baseCalculo = servico.valor - (servico.valorDeducoes || 0);
@@ -113,17 +239,29 @@ export class NotaFiscalService {
       let valorIr = 0;
       let valorCsll = 0;
 
+      // Busca o serviço no servicosPermitidos pra pegar a alíquota máxima
+      const servicoCnae = servicosPermitidos.find(
+        (s) => s.codigoServico === servico.codigo,
+      );
+      if (!servicoCnae) {
+        throw new BadRequestException(
+          `Serviço com código ${servico.codigo} não encontrado.`,
+        );
+      }
+
       const isServicoComRetencao = SERVICOS_COM_RETENCAO_INSS.includes(
         servico.codigo,
       );
 
       switch (regimeTributario) {
         case 'SIMPLES_NACIONAL': {
-          if (!faturamento)
+          if (!faturamento) {
             throw new BadRequestException(
               'Faturamento é obrigatório para o Simples Nacional.',
             );
+          }
           aliquotaIss = this.determinarAliquotaSimplesNacional(faturamento);
+          aliquotaIss = Math.min(aliquotaIss, servicoCnae.aliquotaMaxima);
           valorIss = baseCalculo * (aliquotaIss / 100);
           const proporcaoFederais = 0.4;
           const aliquotaFederal = aliquotaIss * proporcaoFederais;
@@ -146,6 +284,10 @@ export class NotaFiscalService {
           break;
         }
         case 'LUCRO_PRESUMIDO':
+          aliquotaIss = Math.min(
+            aliquotaIss || 5.0,
+            servicoCnae.aliquotaMaxima,
+          );
           valorIss = baseCalculo * (aliquotaIss / 100);
           valorPis = pisRetido
             ? baseCalculo * (aliquotasFederais.PIS / 100)
@@ -169,6 +311,10 @@ export class NotaFiscalService {
               : 0;
           break;
         case 'LUCRO_REAL':
+          aliquotaIss = Math.min(
+            aliquotaIss || 5.0,
+            servicoCnae.aliquotaMaxima,
+          );
           valorIss = baseCalculo * (aliquotaIss / 100);
           valorPis = pisRetido
             ? baseCalculo * (aliquotasFederais.PIS / 100)
@@ -192,6 +338,10 @@ export class NotaFiscalService {
               : 0;
           break;
         case 'MEI':
+          aliquotaIss = Math.min(
+            aliquotaIss || 5.0,
+            servicoCnae.aliquotaMaxima,
+          );
           valorIss = baseCalculo * (aliquotaIss / 100);
           valorPis = 0;
           valorCofins = 0;
@@ -210,9 +360,14 @@ export class NotaFiscalService {
         valorInss +
         valorIr +
         valorCsll;
+
+      const totalDevidoPorServico =
+        valorIss + valorPis + valorCofins + valorInss + valorIr + valorCsll;
+
       const valorLiquido = baseCalculo - totalRetencoes;
 
       totalImposto += totalRetencoes;
+      totalImpostosDevidos += totalDevidoPorServico;
 
       return {
         codigo: servico.codigo,
@@ -237,6 +392,47 @@ export class NotaFiscalService {
     return {
       servicosDetalhados,
       totalImposto: parseFloat(totalImposto.toFixed(2)),
+      totalImpostosDevidos: parseFloat(totalImpostosDevidos.toFixed(2)),
     };
+  }
+
+  async validarNota(
+    chaveAcesso: string,
+    codigoVerificacao: string,
+  ): Promise<{ valida: boolean; mensagem: string }> {
+    const notaFiscal = await this.prisma.notaFiscal.findFirst({
+      where: { chaveAcesso },
+      include: { nfseDetalhes: true },
+    });
+
+    if (!notaFiscal) {
+      throw new NotFoundException({
+        valida: false,
+        mensagem: 'Nota Fiscal não encontrada.',
+      });
+    }
+
+    if (!notaFiscal.nfseDetalhes) {
+      throw new NotFoundException({
+        valida: false,
+        mensagem: 'Detalhes da NFS-e não encontrados.',
+      });
+    }
+
+    if (notaFiscal.nfseDetalhes.codigoVerificacao !== codigoVerificacao) {
+      throw new BadRequestException({
+        valida: false,
+        mensagem: 'Código de verificação inválido.',
+      });
+    }
+
+    if (notaFiscal.status !== 'EMITIDA') {
+      return {
+        valida: false,
+        mensagem: `Nota Fiscal está ${notaFiscal.status.toLowerCase()}.`,
+      };
+    }
+
+    return { valida: true, mensagem: 'Nota Fiscal válida.' };
   }
 }

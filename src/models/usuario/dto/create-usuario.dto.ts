@@ -1,5 +1,5 @@
 import { Role } from '@prisma/client';
-import { IsEmail, IsNotEmpty, MinLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, MinLength } from 'class-validator';
 
 export class CreateUsuarioDto {
   @IsEmail()
@@ -9,5 +9,6 @@ export class CreateUsuarioDto {
   @MinLength(6)
   senha: string;
 
+  @IsOptional()
   role?: Role;
 }

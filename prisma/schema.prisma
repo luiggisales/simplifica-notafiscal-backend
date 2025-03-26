@@ -64,12 +64,13 @@ model Contribuinte {
   pis_pasep_nit       String?
   faturamento         String?
   tipo_recolhimento   TipoRecolhimento   @default(AUTÔNOMO)
-  regime_tributario    RegimeTributario   @default(SIMPLES_NACIONAL)
+  regime_tributario   RegimeTributario   @default(SIMPLES_NACIONAL)
   status              StatusContribuinte @default(ATIVO)
   cnae                String?
   Usuario             Usuario?           @relation()
   NotaFiscal          NotaFiscal[]
   CnaesSecundarios    CnaesSecundarios[]
+  Tomador             Tomador[]
 }
 
 enum TipoRecolhimento {
@@ -152,25 +153,27 @@ enum StatusNotaFiscal {
 }
 
 model Tomador {
-  id           Int          @id @default(autoincrement())
-  cpfCnpj      String       @unique
-  razaoSocial  String
-  nome         String
-  tipoPessoa   TipoPessoa   @default(JURIDICA)
-  endereco     String?
-  numero       String?
-  bairro       String?
-  codigo_municipio    Int?
-  cidade       String?
-  estado       String?
-  cep          String?
-  municipio    String?
-  uf           String?
-  telefone     String?
-  email        String?
-  notasFiscais NotaFiscal[]
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id               Int          @id @default(autoincrement())
+  cpfCnpj          String       @unique
+  razaoSocial      String
+  nome             String
+  tipoPessoa       TipoPessoa   @default(JURIDICA)
+  endereco         String?
+  numero           String?
+  bairro           String?
+  codigo_municipio Int?
+  cidade           String?
+  estado           String?
+  cep              String?
+  municipio        String?
+  uf               String?
+  telefone         String?
+  email            String?
+  notasFiscais     NotaFiscal[]
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  contribuinteId   Int
+  contribuinte     Contribuinte @relation(fields: [contribuinteId], references: [id])
 }
 
 enum TipoPessoa {

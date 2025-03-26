@@ -777,14 +777,14 @@ export const servicosCnaes: ServicoCnae[] = [
     codigoServico: '14.04',
     descricao:
       'Restauração, recondicionamento, acondicionamento, pintura, beneficiamento, lavagem, secagem, tingimento, galvanoplastia, anodização, corte, recorte, polimento, plastificação e congêneres, de objetos quaisquer',
-    cnaes: ['4520-0/05'], // Serviços de pintura de veículos (adaptado para pintura e beneficiamento geral)
+    cnaes: ['4520-0/05', '3299-0/03', '3299-0/04'], // Serviços de pintura de veículos (adaptado para pintura e beneficiamento geral)
     aliquotaMaxima: 5.0,
   },
   {
     codigoServico: '14.05',
     descricao:
       'Instalação e montagem de aparelhos, máquinas e equipamentos, prestados ao usuário final, exclusivamente com material por ele fornecido',
-    cnaes: ['3321-0/00'], // Instalação de máquinas e equipamentos industriais
+    cnaes: ['3321-0/00', '4329-1/01'], // Instalação de máquinas e equipamentos industriais
     aliquotaMaxima: 5.0,
   },
   {

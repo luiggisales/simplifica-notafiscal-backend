@@ -1,3 +1,4 @@
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import * as cookieParser from 'cookie-parser';
 import * as dotenv from 'dotenv';
@@ -17,6 +18,13 @@ async function bootstrap() {
     credentials: true,
   });
   app.use(cookieParser(process.env.COOKIE_SECRET as string));
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true, // Remove campos que não estão no DTO
+      forbidNonWhitelisted: true, // Lança erro se houver campos não permitidos
+      transform: true, // Transforma os dados pro tipo correto (ex.: string pra number)
+    }),
+  );
   await app.listen(process.env.PORT || 3000, () => {
     console.log(`Server is running on port ${process.env.PORT || 3000}`);
   });

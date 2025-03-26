@@ -8,5 +8,6 @@ export class LoginRequestBody {
   @IsNotEmpty({ message: 'Preencha o campo de Senha' })
   senha: string;
 
+  @IsNotEmpty({ message: 'Preencha o campo de deviceId' })
   deviceId: string;
 }

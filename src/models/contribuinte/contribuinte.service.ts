@@ -75,6 +75,7 @@ export class ContribuinteService {
             data: createContribuinteDto.cnaesSecundarios || [],
           },
         },
+        status: 'ATIVO',
         Usuario: {
           connect: {
             id: usuarioId,

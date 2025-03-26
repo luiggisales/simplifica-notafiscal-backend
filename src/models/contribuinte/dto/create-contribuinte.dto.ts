@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-unsafe-return */
+import { StatusContribuinte } from '@prisma/client';
 import {
   ArrayNotEmpty,
   IsArray,
@@ -10,6 +12,7 @@ import {
   IsPositive,
   IsString,
   Matches,
+  ValidateIf,
 } from 'class-validator';
 
 export enum TipoRecolhimento {
@@ -61,13 +64,14 @@ export class CreateContribuinteDto {
 
   @IsNumber({}, { message: 'O código do município deve ser um número.' })
   @IsOptional()
-  @IsPositive({ message: 'O código do município deve ser um valor positivo.' })
+  @IsPositive({ message: 'O código do município deve ser maior que zero.' })
   codigo_municipio?: number;
 
   @IsString({ message: 'O CEP deve ser uma string.' })
   @IsOptional()
   cep?: string;
 
+  @ValidateIf((o) => o.telefone_celular && o.telefone_celular !== '')
   @IsPhoneNumber('BR', {
     message:
       'O telefone comercial deve ser um número válido de telefone no Brasil.',
@@ -75,11 +79,11 @@ export class CreateContribuinteDto {
   @IsOptional()
   telefone_comercial?: string;
 
+  @ValidateIf((o) => o.telefone_celular && o.telefone_celular !== '')
   @IsPhoneNumber('BR', {
     message:
-      'O telefone celular deve ser um número válido de celular no Brasil.',
+      'O telefone celular deve ser um número válido de telefone no Brasil.',
   })
-  @IsOptional()
   telefone_celular?: string;
 
   @IsString({ message: 'A UF deve ser uma string.' })
@@ -100,7 +104,6 @@ export class CreateContribuinteDto {
 
   @IsNumberString({}, { message: 'O faturamento deve ser um número válido.' })
   @IsOptional()
-  @IsPositive({ message: 'O faturamento deve ser um valor positivo.' })
   faturamento?: string;
 
   @IsEnum(TipoRecolhimento, {
@@ -127,4 +130,9 @@ export class CreateContribuinteDto {
     message: 'A lista de CNAEs Secundários não pode estar vazia.',
   })
   cnaesSecundarios?: { codigo: string; descricao: string }[];
+
+  @IsEnum(StatusContribuinte, {
+    message: 'O status deve ser um dos seguintes: ATIVO, INATIVO.',
+  })
+  status?: StatusContribuinte;
 }
