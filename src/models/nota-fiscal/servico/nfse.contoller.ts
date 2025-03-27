@@ -16,9 +16,9 @@ import { RoleDecorator } from 'src/auth/decorators/role.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt.guard';
 import { RolesGuard } from 'src/auth/guards/role.guard';
 import { UsuarioDecorator } from '../decorator/usuario.decorator';
-import { CreateNotaFiscalServicoDto } from '../dto/servico/create-nfs-e.dto';
-import { FindAllNfseDto } from '../dto/servico/find-all-nfs-e.dto';
 import { NotaFiscalUtilsService } from '../nota-fiscal.-utils.service';
+import { CreateNotaFiscalServicoDto } from './dto/servico/create-nfs-e.dto';
+import { FindAllNfseDto } from './dto/servico/find-all-nfs-e.dto';
 import { NFSeService } from './nfse.service';
 
 @Controller('nfse')

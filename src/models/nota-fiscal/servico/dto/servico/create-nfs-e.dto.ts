@@ -1,4 +1,3 @@
-// src/modules/nota-fiscal/dto/servico/create-nfs-e.dto.ts
 import { Type } from 'class-transformer';
 import {
   IsArray,

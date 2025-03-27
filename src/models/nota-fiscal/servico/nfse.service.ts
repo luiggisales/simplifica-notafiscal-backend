@@ -7,9 +7,9 @@ import {
 import { Prisma, Role, Usuario } from '@prisma/client';
 import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { CreateNotaFiscalServicoDto } from '../dto/servico/create-nfs-e.dto';
-import { FindAllNfseDto } from '../dto/servico/find-all-nfs-e.dto';
 import { NotaFiscalUtilsService } from '../nota-fiscal.-utils.service';
+import { CreateNotaFiscalServicoDto } from './dto/servico/create-nfs-e.dto';
+import { FindAllNfseDto } from './dto/servico/find-all-nfs-e.dto';
 
 @Injectable()
 export class NFSeService {
