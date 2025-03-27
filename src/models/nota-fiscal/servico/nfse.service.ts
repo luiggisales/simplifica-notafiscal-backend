@@ -9,13 +9,13 @@ import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateNotaFiscalServicoDto } from '../dto/servico/create-nfs-e.dto';
 import { FindAllNfseDto } from '../dto/servico/find-all-nfs-e.dto';
-import { NotaFiscalService } from '../nota-fiscal.service';
+import { NotaFiscalUtilsService } from '../nota-fiscal.-utils.service';
 
 @Injectable()
 export class NFSeService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly notafiscalService: NotaFiscalService,
+    private readonly notafiscalUtilsService: NotaFiscalUtilsService,
   ) {}
 
   private async verificarContribuinte(
@@ -77,14 +77,15 @@ export class NFSeService {
       }
 
       // Gera o número e a série automaticamente
-      const { numero, serie } = await this.notafiscalService.gerarNumeroESerie(
-        contribuinte.id,
-        'SERVICO',
-      );
+      const { numero, serie } =
+        await this.notafiscalUtilsService.gerarNumeroESerie(
+          contribuinte.id,
+          'SERVICO',
+        );
 
       // Valida os serviços permitidos
       for (const servico of createNotaFiscalServicoDto.servicos) {
-        await this.notafiscalService.validarServico(
+        await this.notafiscalUtilsService.validarServico(
           contribuinte.id,
           servico.codigo,
         );
@@ -92,7 +93,9 @@ export class NFSeService {
 
       // Busca os serviços permitidos pra ajustar os valores padrão
       const servicosPermitidos =
-        await this.notafiscalService.getServicosPermitidos(contribuinte.id);
+        await this.notafiscalUtilsService.getServicosPermitidos(
+          contribuinte.id,
+        );
 
       // Ajusta os serviços com valores padrão
       createNotaFiscalServicoDto.servicos =
@@ -137,7 +140,7 @@ export class NFSeService {
       const tipoTomador = tomador.tipoPessoa;
 
       const { servicosDetalhados, totalImposto, totalImpostosDevidos } =
-        await this.notafiscalService.calcularImpostos(
+        await this.notafiscalUtilsService.calcularImpostos(
           createNotaFiscalServicoDto.contribuinteId,
           createNotaFiscalServicoDto.servicos.map((s) => ({
             codigo: s.codigo,
@@ -169,7 +172,7 @@ export class NFSeService {
       }
 
       // Gera a chave de acesso
-      const chaveAcesso = this.notafiscalService.gerarChaveAcesso({
+      const chaveAcesso = this.notafiscalUtilsService.gerarChaveAcesso({
         ufs: contribuinte.uf ?? 'SP',
         anoMes: new Date().toISOString().slice(0, 7).replace('-', ''),
         cnpj: contribuinte.cnpj_cpf.replace(/[^\d]+/g, ''),
@@ -235,7 +238,8 @@ export class NFSeService {
       });
 
       // Gera o XML da NFS-e
-      const codigoVerificacao = this.notafiscalService.gerarCodigoVerificacao();
+      const codigoVerificacao =
+        this.notafiscalUtilsService.gerarCodigoVerificacao();
 
       let xmlNFSe: string;
       try {

@@ -23,7 +23,7 @@ interface ServicoParcial {
 }
 
 @Injectable()
-export class NotaFiscalService {
+export class NotaFiscalUtilsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getServicosPermitidos(contribuinteId: number) {
