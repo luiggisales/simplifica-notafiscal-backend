@@ -1,19 +1,25 @@
-import { HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpStatus,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Role } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { ContribuinteService } from '../contribuinte/contribuinte.service';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 
 @Injectable()
 export class UsuarioService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly contribuinteService: ContribuinteService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async create(createUsuarioDto: CreateUsuarioDto) {
+    // Valida se a senha e confirmacao_senha são diferentes
+    if (createUsuarioDto.senha !== createUsuarioDto.confirmacao_senha) {
+      throw new BadRequestException('As senhas devem ser iguais');
+    }
+
     // Verificar se o email ja existe
     const emailExists = await this.prisma.usuario.findUnique({
       where: {

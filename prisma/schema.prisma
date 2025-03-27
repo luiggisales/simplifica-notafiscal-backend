@@ -108,7 +108,7 @@ model NotaFiscal {
   dataEmissao           DateTime
   tipo                  TipoNotaFiscal
   status                StatusNotaFiscal        @default(EMITIDA)
-  naturezaOperacao      String
+  naturezaOperacao      NaturezaOperacao
   valorTotal            Float                   @default(0.0)
   chaveAcesso           String?
   discriminacao         String
@@ -129,6 +129,15 @@ model NotaFiscal {
   Produto               Produto[]
   Compra                Compra[]
   NotaFiscalItemServico NotaFiscalItemServico[]
+}
+
+enum NaturezaOperacao {
+  TRIBUTACAO_MUNICIPIO
+  TRIBUTACAO_FORA_MUNICIPIO
+  ISENCAO
+  IMUNIDADE
+  NAO_INCIDENCIA
+  EXPORTACAO
 }
 
 model NotaFiscalItemServico {
@@ -156,7 +165,7 @@ model Tomador {
   id               Int          @id @default(autoincrement())
   cpfCnpj          String       @unique
   razaoSocial      String
-  nome             String
+  nome             String?
   tipoPessoa       TipoPessoa   @default(JURIDICA)
   endereco         String?
   numero           String?

@@ -9,6 +9,10 @@ export class CreateUsuarioDto {
   @MinLength(6)
   senha: string;
 
+  @IsNotEmpty()
+  @MinLength(6)
+  confirmacao_senha: string;
+
   @IsOptional()
   role?: Role;
 }
