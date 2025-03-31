@@ -99,7 +99,12 @@ export class UsuarioService {
 
   // Valida as credenciais do usuário (email e senha)
   async validateUserCredentials(email: string, senha: string) {
-    const usuario = await this.prisma.usuario.findUnique({ where: { email } });
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { email },
+      include: {
+        contribuinte: true,
+      },
+    });
 
     if (!usuario) {
       throw new UnauthorizedException('Usuário não encontrado');
