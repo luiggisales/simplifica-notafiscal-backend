@@ -53,8 +53,10 @@ export class ContribuinteController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.contribuinteService.findOne(+id);
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async findOne(@Param('id', ParseIntPipe) id: number) {
+    return await this.contribuinteService.findOne(id);
   }
 
   @Patch(':id')

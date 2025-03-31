@@ -134,5 +134,6 @@ export class CreateContribuinteDto {
   @IsEnum(StatusContribuinte, {
     message: 'O status deve ser um dos seguintes: ATIVO, INATIVO.',
   })
+  @IsOptional()
   status?: StatusContribuinte;
 }

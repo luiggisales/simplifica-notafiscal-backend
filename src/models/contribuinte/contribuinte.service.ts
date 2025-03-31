@@ -160,8 +160,12 @@ export class ContribuinteService {
     };
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} contribuinte`;
+  async findOne(id: number) {
+    const contribuinte = await this.prisma.contribuinte.findUnique({
+      where: { id },
+    });
+
+    return contribuinte;
   }
 
   update(id: number, updateContribuinteDto: UpdateContribuinteDto) {
