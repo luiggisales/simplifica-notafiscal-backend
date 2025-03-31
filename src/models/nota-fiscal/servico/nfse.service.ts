@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -10,6 +11,10 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { NotaFiscalUtilsService } from '../nota-fiscal.-utils.service';
 import { CreateNotaFiscalServicoDto } from './dto/servico/create-nfs-e.dto';
 import { FindAllNfseDto } from './dto/servico/find-all-nfs-e.dto';
+import {
+  FindAllNfseHistoricoDto,
+  TimeRange,
+} from './dto/servico/find-all-nfse-historico.dto';
 
 @Injectable()
 export class NFSeService {
@@ -18,11 +23,22 @@ export class NFSeService {
     private readonly notafiscalUtilsService: NotaFiscalUtilsService,
   ) {}
 
+  private verificarUsuarioContribuinte(usuario: Usuario) {
+    if (usuario.role !== Role.CONTRIBUINTE) {
+      throw new BadRequestException('Apenas contribuintes podem emitir NFSe.');
+    }
+
+    if (!usuario.e_contribuinte || !usuario.contribuinteId) {
+      throw new BadRequestException(
+        'Para emitir NFSe, o contribuinte precisa estar cadastrado.',
+      );
+    }
+  }
+
   private async verificarContribuinte(
     usuario: Usuario,
     contribuinteId: number,
   ) {
-    // Verifica se o usuário tem permissão pra manipular o contribuinte
     if (
       usuario.role === Role.CONTRIBUINTE &&
       usuario.contribuinteId !== contribuinteId
@@ -55,15 +71,15 @@ export class NFSeService {
     createNotaFiscalServicoDto: CreateNotaFiscalServicoDto,
   ) {
     return await this.prisma.$transaction(async (prisma) => {
-      // Valida o contribuinte
+      this.verificarUsuarioContribuinte(usuario);
+
       const contribuinte = await this.verificarContribuinte(
         usuario,
         createNotaFiscalServicoDto.contribuinteId,
       );
 
-      // Valida o tomador
       const tomador = await prisma.tomador.findUnique({
-        where: { id: createNotaFiscalServicoDto.contribuinteId },
+        where: { id: createNotaFiscalServicoDto.tomadorId }, // Ajuste aqui pra usar tomadorId
       });
 
       if (!tomador) {
@@ -76,54 +92,31 @@ export class NFSeService {
         );
       }
 
-      // Gera o número e a série automaticamente
       const { numero, serie } =
         await this.notafiscalUtilsService.gerarNumeroESerie(
           contribuinte.id,
           'SERVICO',
         );
 
-      // Valida os serviços permitidos
+      // Valida os serviços
       for (const servico of createNotaFiscalServicoDto.servicos) {
-        await this.notafiscalUtilsService.validarServico(
-          contribuinte.id,
-          servico.codigo,
-        );
+        await this.notafiscalUtilsService.validarServico(servico.codigo);
       }
-
-      // Busca os serviços permitidos pra ajustar os valores padrão
-      const servicosPermitidos =
-        await this.notafiscalUtilsService.getServicosPermitidos(
-          contribuinte.id,
-        );
 
       // Ajusta os serviços com valores padrão
       createNotaFiscalServicoDto.servicos =
         createNotaFiscalServicoDto.servicos.map((servico) => {
-          const servicoCnae = servicosPermitidos.find(
-            (s) => s.codigoServico === servico.codigo,
-          );
-          if (!servicoCnae) {
-            throw new BadRequestException(
-              `Serviço ${servico.codigo} não encontrado nos permitidos.`,
-            );
-          }
           if (servico.valor <= 0) {
             throw new BadRequestException(
               `Valor do serviço ${servico.codigo} deve ser maior que zero.`,
             );
           }
-          // Removemos a validação da alíquota aqui, já que o calcularImpostos vai sobrescrever
           return {
             ...servico,
-            discriminacao: servico.discriminacao ?? servicoCnae.descricao,
-            codigoTributacaoMunicipio:
-              servico.codigoTributacaoMunicipio ?? servico.codigo,
             valorDeducoes: servico.valorDeducoes ?? 0,
           };
         });
 
-      // Calcula o valor total
       const valorTotal = createNotaFiscalServicoDto.servicos.reduce(
         (total, servico) =>
           total + (servico.valor - (servico.valorDeducoes || 0)),
@@ -135,19 +128,17 @@ export class NFSeService {
         );
       }
 
-      // Calcula os impostos
       const faturamento = parseFloat(contribuinte.faturamento || '0');
       const tipoTomador = tomador.tipoPessoa;
 
       const { servicosDetalhados, totalImposto, totalImpostosDevidos } =
         await this.notafiscalUtilsService.calcularImpostos(
-          createNotaFiscalServicoDto.contribuinteId,
           createNotaFiscalServicoDto.servicos.map((s) => ({
             codigo: s.codigo,
-            discriminacao: s.discriminacao || '',
+            discriminacao: s.discriminacao,
             valor: s.valor,
-            codigoTributacaoMunicipio: s.codigoTributacaoMunicipio,
             valorDeducoes: s.valorDeducoes,
+            aliquota: s.aliquota, // Passa a alíquota informada pelo usuário
           })),
           contribuinte.regime_tributario,
           faturamento,
@@ -171,7 +162,6 @@ export class NFSeService {
         throw new BadRequestException('Erro ao calcular impostos da NFS-e.');
       }
 
-      // Gera a chave de acesso
       const chaveAcesso = this.notafiscalUtilsService.gerarChaveAcesso({
         ufs: contribuinte.uf ?? 'SP',
         anoMes: new Date().toISOString().slice(0, 7).replace('-', ''),
@@ -187,7 +177,6 @@ export class NFSeService {
         createNotaFiscalServicoDto.discriminacao ||
         servicosDetalhados.map((s) => s.descricao).join('; ');
 
-      // Cria a nota fiscal
       const notaFiscal = await prisma.notaFiscal.create({
         data: {
           numero,
@@ -237,7 +226,6 @@ export class NFSeService {
         },
       });
 
-      // Gera o XML da NFS-e
       const codigoVerificacao =
         this.notafiscalUtilsService.gerarCodigoVerificacao();
 
@@ -306,7 +294,6 @@ export class NFSeService {
         );
       }
 
-      // Salva os detalhes da NFS-e
       const nfseDetalhes = await prisma.nfseDetalhes.create({
         data: {
           codigoVerificacao,
@@ -320,10 +307,10 @@ export class NFSeService {
         data: {
           ...notaFiscal,
           xml: xmlNFSe,
-          nfseDetalhes, // Inclui os detalhes no retorno
+          nfseDetalhes,
           impostos: {
-            totalImposto, // Total de impostos retidos
-            totalImpostosDevidos, // Total de impostos devidos (inclui ISS)
+            totalImposto,
+            totalImpostosDevidos,
             servicosDetalhados: servicosDetalhados.map((s) => ({
               codigo: s.codigo,
               descricao: s.descricao,
@@ -357,13 +344,10 @@ export class NFSeService {
       );
     }
 
-    // Calcula o número de registros a pular (skip)
     const skip = (page - 1) * pageSize;
 
-    // Monta as condições de filtro (where)
     const where: Prisma.NotaFiscalWhereInput = {};
 
-    // Filtro por contribuinte logado (se não for ADMIN ou GESTOR)
     if (usuario && usuario.role !== 'ADMIN' && usuario.role !== 'GESTOR') {
       if (!usuario.contribuinteId) {
         throw new BadRequestException(
@@ -373,7 +357,6 @@ export class NFSeService {
       where.contribuinteId = usuario.contribuinteId;
     }
 
-    // Filtro por search (busca no nome ou CNPJ/CPF do contribuinte)
     if (search) {
       const trimmedSearch = search.trim();
       if (trimmedSearch) {
@@ -389,7 +372,6 @@ export class NFSeService {
       }
     }
 
-    // Filtro por período (dataEmissao entre dataInicio e dataFim)
     if (dataInicio || dataFim) {
       where.dataEmissao = {};
       if (dataInicio) {
@@ -404,12 +386,10 @@ export class NFSeService {
       }
     }
 
-    // Filtro por situação
     if (situacao) {
       where.status = situacao;
     }
 
-    // Busca os registros com paginação e filtros
     const notasFiscais = await this.prisma.notaFiscal.findMany({
       where,
       skip,
@@ -447,6 +427,337 @@ export class NFSeService {
     };
   }
 
+  async findAllNfseContribuinte(
+    id: number,
+    query: FindAllNfseDto,
+    usuario: Usuario,
+  ) {
+    const {
+      page,
+      pageSize,
+      search,
+      dataInicio,
+      dataFim,
+      situacao,
+      orderBy = 'dataEmissao',
+      orderDirection = 'desc',
+    } = query;
+
+    await this.verificarContribuinte(usuario, id);
+
+    if (dataInicio && dataFim && new Date(dataInicio) > new Date(dataFim)) {
+      throw new BadRequestException(
+        'dataInicio não pode ser maior que dataFim',
+      );
+    }
+
+    const skip = (page - 1) * pageSize;
+
+    const where: Prisma.NotaFiscalWhereInput = {};
+
+    if (usuario && usuario.role !== 'ADMIN' && usuario.role !== 'GESTOR') {
+      if (!usuario.contribuinteId) {
+        throw new BadRequestException(
+          'Usuário não está associado a um contribuinte',
+        );
+      }
+      where.contribuinteId = usuario.contribuinteId;
+    } else {
+      where.contribuinteId = id; // Usa o ID da rota se for ADMIN ou GESTOR
+    }
+
+    // Pesquisar por nome do tomador, razão social, número e série da nota fiscal
+    if (search) {
+      const trimmedSearch = search.trim();
+      if (trimmedSearch) {
+        where.OR = [
+          {
+            tomador: {
+              nome: { contains: trimmedSearch, mode: 'insensitive' },
+            },
+          },
+          {
+            tomador: {
+              razaoSocial: { contains: trimmedSearch, mode: 'insensitive' },
+            },
+          },
+          {
+            numero: { contains: trimmedSearch, mode: 'insensitive' },
+          },
+          {
+            serie: { contains: trimmedSearch, mode: 'insensitive' },
+          },
+        ];
+      }
+    }
+
+    if (dataInicio || dataFim) {
+      where.dataEmissao = {};
+      if (dataInicio) {
+        const startDate = new Date(dataInicio);
+        startDate.setUTCHours(0, 0, 0, 0); // Usa UTC pra consistência
+        where.dataEmissao.gte = startDate;
+      }
+      if (dataFim) {
+        const endDate = new Date(dataFim);
+        endDate.setUTCHours(23, 59, 59, 999); // Usa UTC pra consistência
+        where.dataEmissao.lte = endDate;
+      }
+    }
+
+    if (situacao) {
+      where.status = situacao;
+    }
+
+    const notasFiscais = await this.prisma.notaFiscal.findMany({
+      where,
+      skip,
+      take: Number(pageSize),
+      include: {
+        contribuinte: {
+          include: {
+            Usuario: true,
+          },
+        },
+        nfseDetalhes: true,
+        NotaFiscalItemServico: true,
+        tomador: true,
+        servicos: {
+          include: {
+            impostos: true,
+          },
+        },
+      },
+      orderBy: {
+        [orderBy]: orderDirection,
+      },
+    });
+
+    const total = await this.prisma.notaFiscal.count({ where });
+
+    const totalPages = Math.ceil(total / pageSize);
+
+    return {
+      data: notasFiscais,
+      total,
+      totalPages,
+      currentPage: page,
+      pageSize,
+    };
+  }
+
+  async findAllNfseContribuinteHistorico(
+    contribuinteId: number,
+    query: FindAllNfseHistoricoDto,
+    usuario: Usuario,
+  ): Promise<
+    { date: string; notasEmitidas: number; notasCanceladas: number }[]
+  > {
+    // Verifica permissão do usuário
+    if (
+      usuario.role === 'CONTRIBUINTE' &&
+      usuario.contribuinteId !== contribuinteId
+    ) {
+      throw new ForbiddenException(
+        'Você não tem permissão para acessar este contribuinte',
+      );
+    }
+
+    // Define o intervalo de tempo
+    const days =
+      query.timeRange === TimeRange.NINETY_DAYS
+        ? 90
+        : query.timeRange === TimeRange.THIRTY_DAYS
+          ? 30
+          : 7;
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - (days - 1)); // Ajuste pra incluir o dia atual
+    startDate.setHours(0, 0, 0, 0); // Zera o horário pra pegar o início do dia
+
+    console.log('contribuinteId:', contribuinteId);
+    console.log('startDate:', startDate.toISOString());
+    console.log('timeRange:', query.timeRange);
+
+    // Busca os dados agrupados por dia
+    const rawResult = await this.prisma.$queryRaw<
+      { date: string; notasEmitidas: string; notasCanceladas: string }[]
+    >`
+      SELECT 
+        TO_CHAR("dataEmissao", 'YYYY-MM-DD') AS date,
+        SUM(CASE WHEN "status" = 'EMITIDA' THEN 1 ELSE 0 END)::TEXT AS "notasEmitidas",
+        SUM(CASE WHEN "status" = 'CANCELADA' THEN 1 ELSE 0 END)::TEXT AS "notasCanceladas"
+      FROM "NotaFiscal"
+      WHERE "contribuinteId" = ${contribuinteId}
+        AND "dataEmissao" >= ${startDate}
+      GROUP BY TO_CHAR("dataEmissao", 'YYYY-MM-DD')
+      ORDER BY date ASC
+    `;
+
+    console.log('rawResult:', rawResult);
+
+    // Formata os resultados
+    const formattedResult = rawResult.map((item) => ({
+      date: item.date,
+      notasEmitidas: Number(item.notasEmitidas) || 0,
+      notasCanceladas: Number(item.notasCanceladas) || 0,
+    }));
+
+    console.log('formattedResult:', formattedResult);
+
+    // Preenche os dias faltantes
+    const allDays = this.fillMissingDays(formattedResult, days);
+    console.log('allDays:', allDays);
+
+    return allDays;
+  }
+
+  async getNfseResumo(
+    contribuinteId: number,
+    query: { month?: number; year?: number },
+    usuario: Usuario,
+  ) {
+    await this.verificarContribuinte(usuario, contribuinteId);
+
+    if (
+      usuario.role === 'CONTRIBUINTE' &&
+      usuario.contribuinteId !== contribuinteId
+    ) {
+      throw new ForbiddenException(
+        'Você não tem permissão para acessar este contribuinte',
+      );
+    }
+
+    const today = new Date();
+    const month =
+      query.month &&
+      !isNaN(query.month) &&
+      query.month >= 1 &&
+      query.month <= 12
+        ? query.month - 1
+        : today.getMonth();
+    const year =
+      query.year && !isNaN(query.year) && query.year >= 2000
+        ? query.year
+        : today.getFullYear();
+
+    const startOfPeriod = new Date(year, month, 1);
+    const endOfPeriod = new Date(year, month + 1, 0);
+    endOfPeriod.setHours(23, 59, 59, 999); // Ajuste para incluir o dia inteiro
+    const startOfLastPeriod = new Date(year, month - 1, 1);
+    const endOfLastPeriod = new Date(year, month, 0);
+    endOfLastPeriod.setHours(23, 59, 59, 999); // Ajuste no período anterior também
+
+    const currentPeriod = await this.prisma.$queryRaw<
+      {
+        totalNotasEmitidas: string;
+        totalEmReais: string;
+        totalNotasCanceladas: string;
+      }[]
+    >`
+      SELECT 
+        SUM(CASE WHEN "status" = 'EMITIDA' THEN 1 ELSE 0 END)::TEXT AS "totalNotasEmitidas",
+        SUM(CASE WHEN "status" = 'EMITIDA' THEN "valorTotal" ELSE 0 END)::TEXT AS "totalEmReais",
+        SUM(CASE WHEN "status" = 'CANCELADA' THEN 1 ELSE 0 END)::TEXT AS "totalNotasCanceladas"
+      FROM "NotaFiscal"
+      WHERE "contribuinteId" = ${contribuinteId}
+        AND "dataEmissao" >= ${startOfPeriod}
+        AND "dataEmissao" <= ${endOfPeriod}
+    `;
+
+    const lastPeriod = await this.prisma.$queryRaw<
+      {
+        totalNotasEmitidas: string;
+        totalEmReais: string;
+        totalNotasCanceladas: string;
+      }[]
+    >`
+      SELECT 
+        SUM(CASE WHEN "status" = 'EMITIDA' THEN 1 ELSE 0 END)::TEXT AS "totalNotasEmitidas",
+        SUM(CASE WHEN "status" = 'EMITIDA' THEN "valorTotal" ELSE 0 END)::TEXT AS "totalEmReais",
+        SUM(CASE WHEN "status" = 'CANCELADA' THEN 1 ELSE 0 END)::TEXT AS "totalNotasCanceladas"
+      FROM "NotaFiscal"
+      WHERE "contribuinteId" = ${contribuinteId}
+        AND "dataEmissao" >= ${startOfLastPeriod}
+        AND "dataEmissao" <= ${endOfLastPeriod}
+    `;
+
+    const current = currentPeriod[0] || {
+      totalNotasEmitidas: '0',
+      totalEmReais: '0',
+      totalNotasCanceladas: '0',
+    };
+    const last = lastPeriod[0] || {
+      totalNotasEmitidas: '0',
+      totalEmReais: '0',
+      totalNotasCanceladas: '0',
+    };
+
+    const totalNotasEmitidas = Number(current.totalNotasEmitidas) || 0;
+    const totalEmReais = Number(current.totalEmReais) || 0;
+    const totalNotasCanceladas = Number(current.totalNotasCanceladas) || 0;
+
+    const lastNotasEmitidas = Number(last.totalNotasEmitidas) || 0;
+    const lastEmReais = Number(last.totalEmReais) || 0;
+    const lastNotasCanceladas = Number(last.totalNotasCanceladas) || 0;
+
+    return {
+      totalNotasEmitidas,
+      totalEmReais,
+      totalNotasCanceladas,
+      tendenciaNotasEmitidas: totalNotasEmitidas > lastNotasEmitidas ? 1 : -1,
+      tendenciaValorTotal: totalEmReais > lastEmReais ? 1 : -1,
+      tendenciaNotasCanceladas:
+        totalNotasCanceladas > lastNotasCanceladas ? 1 : -1,
+    };
+  }
+
+  async cancelNFSe(
+    contribuinteId: number,
+    chaveAcesso: string,
+    usuario: Usuario,
+  ) {
+    // Verificar contribuinte
+    await this.verificarContribuinte(usuario, contribuinteId);
+
+    if (
+      usuario.role === 'CONTRIBUINTE' &&
+      usuario.contribuinteId !== contribuinteId
+    ) {
+      throw new ForbiddenException(
+        'Você não tem permissão para acessar este contribuinte',
+      );
+    }
+
+    // Buscar nota fiscal pela chave de acesso e contribuinteId
+    const notafiscal = await this.prisma.notaFiscal.findFirst({
+      where: {
+        chaveAcesso,
+        contribuinteId,
+      },
+    });
+
+    if (!notafiscal) {
+      throw new NotFoundException('NFS-e não encontrada');
+    }
+
+    if (notafiscal.status !== 'EMITIDA') {
+      throw new BadRequestException(
+        'Apenas notas emitidas podem ser canceladas',
+      );
+    }
+
+    // Atualizar o status
+    const updatedNotaFiscal = await this.prisma.notaFiscal.update({
+      where: { id: notafiscal.id },
+      data: {
+        status: 'CANCELADA',
+        updatedAt: new Date(),
+      },
+    });
+
+    return { data: updatedNotaFiscal };
+  }
+
   async findOne(id: number) {
     const notafiscal = await this.prisma.notaFiscal.findUnique({
       where: {
@@ -471,5 +782,33 @@ export class NFSeService {
     return {
       data: notafiscal,
     };
+  }
+
+  private fillMissingDays(
+    data: { date: string; notasEmitidas: number; notasCanceladas: number }[],
+    days: number,
+  ): { date: string; notasEmitidas: number; notasCanceladas: number }[] {
+    const result: {
+      date: string;
+      notasEmitidas: number;
+      notasCanceladas: number;
+    }[] = [];
+    const today = new Date();
+    const startDate = new Date(today);
+    startDate.setDate(today.getDate() - (days - 1));
+
+    for (let i = 0; i < days; i++) {
+      const currentDate = new Date(startDate);
+      currentDate.setDate(startDate.getDate() + i);
+      const dateStr = currentDate.toISOString().split('T')[0];
+      const existing = data.find((item) => item.date === dateStr);
+
+      result.push({
+        date: dateStr,
+        notasEmitidas: existing?.notasEmitidas ?? 0,
+        notasCanceladas: existing?.notasCanceladas ?? 0,
+      });
+    }
+    return result;
   }
 }

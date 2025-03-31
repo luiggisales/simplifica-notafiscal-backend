@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Query,
   Res,
@@ -19,6 +20,7 @@ import { UsuarioDecorator } from '../decorator/usuario.decorator';
 import { NotaFiscalUtilsService } from '../nota-fiscal.-utils.service';
 import { CreateNotaFiscalServicoDto } from './dto/servico/create-nfs-e.dto';
 import { FindAllNfseDto } from './dto/servico/find-all-nfs-e.dto';
+import { FindAllNfseHistoricoDto } from './dto/servico/find-all-nfse-historico.dto';
 import { NFSeService } from './nfse.service';
 
 @Controller('nfse')
@@ -48,10 +50,55 @@ export class NFSeController {
     return await this.nfseService.findAll(query, usuario);
   }
 
-  @Get(':id')
+  @Get('contribuinte/:id')
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
-  async getServicosPermitidos(@Param('id', ParseIntPipe) id: number) {
-    return await this.nfseService.findOne(id);
+  async findAllNfseContribuinte(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: FindAllNfseDto,
+    @UsuarioDecorator() usuario: Usuario,
+  ) {
+    return await this.nfseService.findAllNfseContribuinte(id, query, usuario);
+  }
+
+  @Get('contribuinte/:id/historico')
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async findAllNfseContribuinteHistorico(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: FindAllNfseHistoricoDto,
+    @UsuarioDecorator() usuario: Usuario,
+  ) {
+    return await this.nfseService.findAllNfseContribuinteHistorico(
+      id,
+      query,
+      usuario,
+    );
+  }
+
+  @Patch('contribuinte/:id/cancelar/:chaveAcesso')
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async cancelNFSe(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('chaveAcesso') chaveAcesso: string,
+    @UsuarioDecorator() usuario: Usuario,
+  ) {
+    return await this.nfseService.cancelNFSe(id, chaveAcesso, usuario);
+  }
+
+  @Get('contribuinte/:id/resumo')
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async getNfseResumo(
+    @Param('id', ParseIntPipe) id: number,
+    @UsuarioDecorator() usuario: Usuario,
+    @Query('month', new ParseIntPipe({ optional: true })) month?: number,
+    @Query('year', new ParseIntPipe({ optional: true })) year?: number,
+  ) {
+    return await this.nfseService.getNfseResumo(id, { month, year }, usuario);
+  }
+
+  @Get('/servicos-permitidos')
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async getServicosPermitidos(@Query('search') search?: string) {
+    return await this.notafiscalUtilsService.getServicosPermitidos(search);
   }
 
   @Get('validar')
@@ -102,5 +149,11 @@ export class NFSeController {
         </body>
         </html>
       `);
+  }
+
+  @Get(':id')
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async findOne(@Param('id', ParseIntPipe) id: number) {
+    return await this.nfseService.findOne(id);
   }
 }

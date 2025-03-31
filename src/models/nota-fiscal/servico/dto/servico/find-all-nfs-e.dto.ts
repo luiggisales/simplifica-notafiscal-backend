@@ -6,83 +6,55 @@ import {
   IsIn,
   IsOptional,
   IsString,
+  ValidateIf,
 } from 'class-validator';
 
 export class FindAllNfseDto {
-  @IsOptional({
-    message: 'O campo "page" deve ser um número.',
-  })
+  @IsOptional()
   @Transform(({ value }) => Number(value))
   page: number = 1;
 
-  @IsOptional({
-    message: 'O campo "pageSize" deve ser um número.',
-  })
+  @IsOptional()
   @Transform(({ value }) => Number(value))
   pageSize: number = 10;
 
-  @IsOptional({
-    message: 'O campo "search" deve ser uma string.',
-  })
+  @IsOptional()
   @IsString()
   search?: string;
 
-  @IsOptional({
-    message: 'O campo "dataInicio" deve ser uma string.',
-  })
-  @Transform(({ value }) => {
-    if (typeof value !== 'string') return value as string;
-    // Aceita formato DD/MM/YYYY e converte pra YYYY-MM-DD
-    const [day, month, year] = value.split('/');
-    if (day && month && year) {
-      return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-    }
-    return value;
-  })
+  @IsOptional()
   @IsDateString(
-    {},
+    { strict: false }, // Aceita YYYY-MM-DD sem exigir horário
     {
-      message: 'O campo "dataInicio" deve ser uma data.',
+      message: 'O campo "dataInicio" deve ser uma data no formato YYYY-MM-DD.',
     },
   )
   dataInicio?: string;
 
-  @IsOptional({
-    message: 'O campo "dataFim" deve ser uma string.',
-  })
-  @Transform(({ value }) => {
-    if (typeof value !== 'string') return value as string;
-    // Aceita formato DD/MM/YYYY e converte pra YYYY-MM-DD
-    const [day, month, year] = value.split('/');
-    if (day && month && year) {
-      return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-    }
-    return value;
-  })
+  @IsOptional()
   @IsDateString(
-    {},
-    {
-      message: 'O campo "dataFim" deve ser uma data.',
-    },
+    { strict: false }, // Aceita YYYY-MM-DD sem exigir horário
+    { message: 'O campo "dataFim" deve ser uma data no formato YYYY-MM-DD.' },
   )
   dataFim?: string;
 
-  @IsOptional({
-    message: 'O campo "situacao" deve ser uma string.',
+  @ValidateIf(
+    (o) => o.situacao !== undefined && o.situacao !== null && o.situacao !== '',
+  )
+  @IsEnum(StatusNotaFiscal, {
+    message:
+      'O campo "situacao" deve seguir os seguintes valores ["EMITIDA", "CANCELADA", "DENEGADA"].',
   })
-  @IsEnum(StatusNotaFiscal)
+  @IsOptional()
   situacao?: StatusNotaFiscal;
 
-  @IsOptional({
-    message: 'O campo "orderBy" deve ser uma string.',
-  })
+  @IsOptional()
   @IsString()
   @IsIn(['dataEmissao', 'valorTotal', 'id'])
   orderBy?: string = 'dataEmissao';
 
-  @IsOptional({
-    message: 'O campo "orderDirection" deve ser uma string.',
-  })
+  @IsOptional()
   @IsString()
+  @IsIn(['asc', 'desc'])
   orderDirection?: 'asc' | 'desc' = 'desc';
 }

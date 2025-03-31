@@ -1,12 +1,16 @@
+import { NaturezaOperacao } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
+  IsEnum,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsPositive,
   IsString,
+  Max,
+  Min,
   ValidateNested,
 } from 'class-validator';
 
@@ -20,19 +24,17 @@ export class ServicoDto {
   @IsPositive({ message: 'O campo "valor" deve ser maior que zero.' })
   valor: number;
 
-  @IsString({
-    message: 'O campo "codigoTributacaoMunicipio" deve ser uma string.',
-  })
-  @IsOptional()
-  codigoTributacaoMunicipio?: string;
-
   @IsString({ message: 'O campo "discriminacao" deve ser uma string.' })
-  @IsOptional()
-  discriminacao?: string;
+  discriminacao: string;
 
   @IsNumber({}, { message: 'O campo "valorDeducoes" deve ser um número.' })
+  valorDeducoes: number;
+
+  @IsNumber({}, { message: 'O campo "aliquota" deve ser um número.' })
+  @Min(0, { message: 'A alíquota deve ser maior ou igual a 0.' })
+  @Max(5, { message: 'A alíquota não pode ser maior que 5%.' })
   @IsOptional()
-  valorDeducoes?: number;
+  aliquota: number; // Novo campo pra alíquota
 }
 
 export class CreateNotaFiscalServicoDto {
@@ -45,8 +47,11 @@ export class CreateNotaFiscalServicoDto {
   serie?: string;
 
   @IsString({ message: 'O campo "naturezaOperacao" deve ser uma string.' })
+  @IsEnum(NaturezaOperacao, {
+    message: 'O campo "naturezaOperacao" deve ser uma natureza de operação.',
+  })
   @IsNotEmpty({ message: 'O campo "naturezaOperacao" não pode estar vazio.' })
-  naturezaOperacao: string;
+  naturezaOperacao: NaturezaOperacao;
 
   @IsString({ message: 'O campo "discriminacao" deve ser uma string.' })
   @IsNotEmpty({ message: 'O campo "discriminacao" não pode estar vazio.' })
@@ -58,7 +63,7 @@ export class CreateNotaFiscalServicoDto {
 
   @IsNumber({}, { message: 'O campo "tomadorId" deve ser um número.' })
   @IsNotEmpty({ message: 'O campo "tomadorId" não pode estar vazio.' })
-  tomadorId: number; // Substituímos o tomador (TomadorDto) por apenas tomadorId
+  tomadorId: number;
 
   @IsArray({ message: 'O campo "servicos" deve ser um array.' })
   @IsNotEmpty({ message: 'O campo "servicos" não pode estar vazio.' })
