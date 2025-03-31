@@ -231,13 +231,11 @@ model Servico {
 }
 
 model ServicoCnae {
-  id             Int      @id @default(autoincrement())
-  codigoServico  String   @unique // Ex.: "13.03"
-  descricao      String // Descrição do serviço conforme a Lista
-  cnaes          String[] // Lista de CNAEs associados (ex.: ["3299003", "3299004"])
-  aliquotaMaxima Float    @default(5.0) // Alíquota máxima padrão de 5% (Art. 8º, II)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id            Int      @id @default(autoincrement())
+  codigoServico String   @unique
+  descricao     String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 model Produto {
