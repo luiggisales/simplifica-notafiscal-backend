@@ -22,13 +22,10 @@ export class TomadorService {
         throw new NotFoundException('Contribuinte não encontrado');
       }
 
-      // Normaliza o cpfCnpj (remove caracteres não numéricos)
-      const normalizedCpfCnpj = createTomadorDto.cpfCnpj.replace(/\D/g, '');
-
       // Verifica se já existe um tomador com o mesmo cpfCnpj para o mesmo contribuinte
       const existingTomadorWithCpfCnpj = await prisma.tomador.findFirst({
         where: {
-          cpfCnpj: normalizedCpfCnpj,
+          cpfCnpj: createTomadorDto.cpfCnpj,
           contribuinteId,
         },
       });
@@ -60,7 +57,10 @@ export class TomadorService {
         const tomador = await prisma.tomador.create({
           data: {
             ...createTomadorDto,
-            cpfCnpj: normalizedCpfCnpj, // Usa o valor normalizado
+            nome: createTomadorDto.nome || '',
+            email: createTomadorDto.email || '',
+            razaoSocial: createTomadorDto.razaoSocial || '',
+            cpfCnpj: createTomadorDto.cpfCnpj,
             contribuinteId,
             createdAt: new Date(),
             updatedAt: new Date(),
@@ -88,10 +88,7 @@ export class TomadorService {
           },
         });
 
-        return {
-          message: 'Tomador criado com sucesso.',
-          data: tomador,
-        };
+        return tomador;
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError) {
           if (
