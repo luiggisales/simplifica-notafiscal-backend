@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-return */
 import { StatusContribuinte } from '@prisma/client';
 import {
   ArrayNotEmpty,
@@ -8,11 +7,9 @@ import {
   IsNumber,
   IsNumberString,
   IsOptional,
-  IsPhoneNumber,
   IsPositive,
   IsString,
   Matches,
-  ValidateIf,
 } from 'class-validator';
 
 export enum TipoRecolhimento {
@@ -71,19 +68,12 @@ export class CreateContribuinteDto {
   @IsOptional()
   cep?: string;
 
-  @ValidateIf((o) => o.telefone_celular && o.telefone_celular !== '')
-  @IsPhoneNumber('BR', {
-    message:
-      'O telefone comercial deve ser um número válido de telefone no Brasil.',
-  })
+  @IsString({ message: 'O telefone comercial deve ser uma string.' })
   @IsOptional()
   telefone_comercial?: string;
 
-  @ValidateIf((o) => o.telefone_celular && o.telefone_celular !== '')
-  @IsPhoneNumber('BR', {
-    message:
-      'O telefone celular deve ser um número válido de telefone no Brasil.',
-  })
+  @IsString({ message: 'O telefone celular deve ser uma string.' })
+  @IsOptional()
   telefone_celular?: string;
 
   @IsString({ message: 'A UF deve ser uma string.' })
