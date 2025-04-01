@@ -574,10 +574,6 @@ export class NFSeService {
     startDate.setDate(startDate.getDate() - (days - 1)); // Ajuste pra incluir o dia atual
     startDate.setHours(0, 0, 0, 0); // Zera o horário pra pegar o início do dia
 
-    console.log('contribuinteId:', contribuinteId);
-    console.log('startDate:', startDate.toISOString());
-    console.log('timeRange:', query.timeRange);
-
     // Busca os dados agrupados por dia
     const rawResult = await this.prisma.$queryRaw<
       { date: string; notasEmitidas: string; notasCanceladas: string }[]
@@ -593,8 +589,6 @@ export class NFSeService {
       ORDER BY date ASC
     `;
 
-    console.log('rawResult:', rawResult);
-
     // Formata os resultados
     const formattedResult = rawResult.map((item) => ({
       date: item.date,
@@ -602,11 +596,8 @@ export class NFSeService {
       notasCanceladas: Number(item.notasCanceladas) || 0,
     }));
 
-    console.log('formattedResult:', formattedResult);
-
     // Preenche os dias faltantes
     const allDays = this.fillMissingDays(formattedResult, days);
-    console.log('allDays:', allDays);
 
     return allDays;
   }
