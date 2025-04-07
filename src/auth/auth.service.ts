@@ -63,7 +63,6 @@ export class AuthService {
       role: usuario.role,
       e_contribuinte: usuario.e_contribuinte,
       contribuinteId: Number(usuario.contribuinteId) || undefined,
-      isContribuinteCadastroCompleto: usuario.isContribuinteCadastroCompleto,
     };
 
     // Gera o refresh token com base no payload
@@ -147,7 +146,7 @@ export class AuthService {
         data: {
           id: usuario.id,
           email: usuario.email,
-          e_contribuinte: usuario.e_contribuinte,
+          contribuinte: usuario.contribuinte ?? null,
           role: usuario.role,
           token: accessToken, // Access token gerado
         },
@@ -241,7 +240,6 @@ export class AuthService {
       role: usuario.role,
       e_contribuinte: usuario.e_contribuinte,
       contribuinteId: Number(usuario.contribuinteId) || undefined,
-      isContribuinteCadastroCompleto: usuario.isContribuinteCadastroCompleto,
     };
 
     return await this.jwtService.signAsync(payload);

@@ -10,7 +10,6 @@ export interface JwtPayload {
   role: string;
   contribuinteId?: number;
   e_contribuinte?: boolean;
-  isContribuinteCadastroCompleto?: boolean;
   iat?: number;
   exp?: number;
 }
