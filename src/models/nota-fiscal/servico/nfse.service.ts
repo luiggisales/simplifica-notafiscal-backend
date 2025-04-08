@@ -5,10 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, Role, Usuario } from '@prisma/client';
+import { AlertaFaturamento, Prisma, Role, Usuario } from '@prisma/client';
+import { EmailQueueService } from 'src/email-queue/email-queue.service';
 import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { NotaFiscalUtilsService } from '../nota-fiscal.-utils.service';
+import { LIMITES_REGIME_TRIBUTARIO } from '../data/limites-regime-tributario';
+import { NotaFiscalUtilsService } from '../nota-fiscal-utils.service';
 import { CreateNotaFiscalServicoDto } from './dto/servico/create-nfs-e.dto';
 import { FindAllNfseDto } from './dto/servico/find-all-nfs-e.dto';
 import {
@@ -21,6 +23,7 @@ export class NFSeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notafiscalUtilsService: NotaFiscalUtilsService,
+    private readonly emailQueueService: EmailQueueService,
   ) {}
 
   private verificarUsuarioContribuinte(usuario: Usuario) {
@@ -50,7 +53,7 @@ export class NFSeService {
 
     const contribuinte = await this.prisma.contribuinte.findUnique({
       where: { id: contribuinteId },
-      include: { CnaesSecundarios: true, Usuario: true },
+      include: { CnaesSecundarios: true, Usuario: true, municipio: true },
     });
 
     if (!contribuinte) {
@@ -60,6 +63,12 @@ export class NFSeService {
     if (contribuinte.status !== 'ATIVO') {
       throw new BadRequestException(
         'Contribuinte inativo, não pode emitir NFS-e.',
+      );
+    }
+
+    if (!contribuinte.codigo_municipio) {
+      throw new BadRequestException(
+        'Contribuinte não está associado a um município.',
       );
     }
 
@@ -79,7 +88,7 @@ export class NFSeService {
       );
 
       const tomador = await prisma.tomador.findUnique({
-        where: { id: createNotaFiscalServicoDto.tomadorId }, // Ajuste aqui pra usar tomadorId
+        where: { id: createNotaFiscalServicoDto.tomadorId },
       });
 
       if (!tomador) {
@@ -98,26 +107,60 @@ export class NFSeService {
           'SERVICO',
         );
 
-      // Valida os serviços
-      for (const servico of createNotaFiscalServicoDto.servicos) {
-        await this.notafiscalUtilsService.validarServico(servico.codigo);
-      }
+      // Valida os serviços e busca as alíquotas
+      const servicosComAliquota = await Promise.all(
+        createNotaFiscalServicoDto.servicos.map(async (servico) => {
+          const servicoPorMunicipio =
+            await prisma.servicoPorMunicipio.findUnique({
+              where: {
+                municipioId_codigoServico: {
+                  municipioId: contribuinte.codigo_municipio,
+                  codigoServico: servico.codigo,
+                },
+              },
+            });
 
-      // Ajusta os serviços com valores padrão
-      createNotaFiscalServicoDto.servicos =
-        createNotaFiscalServicoDto.servicos.map((servico) => {
-          if (servico.valor <= 0) {
+          if (!servicoPorMunicipio) {
             throw new BadRequestException(
-              `Valor do serviço ${servico.codigo} deve ser maior que zero.`,
+              `O serviço com código ${servico.codigo} não está disponível para o município do contribuinte.`,
             );
           }
+
+          // Busca a descrição oficial em ServicoNacional
+          const servicoNacional = await prisma.servicoNacional.findUnique({
+            where: { codigo: servico.codigo },
+          });
+
+          if (!servicoNacional && !servicoPorMunicipio.descricao) {
+            throw new BadRequestException(
+              `Descrição do serviço com código ${servico.codigo} não encontrada.`,
+            );
+          }
+
           return {
             ...servico,
-            valorDeducoes: servico.valorDeducoes ?? 0,
+            aliquota: servicoPorMunicipio.aliquota,
+            servicoPorMunicipioId: servicoPorMunicipio.id,
+            descricao:
+              servicoNacional?.descricao || servicoPorMunicipio.descricao, // Priorizamos ServicoNacional
           };
-        });
+        }),
+      );
 
-      const valorTotal = createNotaFiscalServicoDto.servicos.reduce(
+      // Ajusta os serviços com valores padrão
+      const servicosAjustados = servicosComAliquota.map((servico) => {
+        if (servico.valor <= 0) {
+          throw new BadRequestException(
+            `Valor do serviço ${servico.codigo} deve ser maior que zero.`,
+          );
+        }
+        return {
+          ...servico,
+          valorDeducoes: servico.valorDeducoes ?? 0,
+        };
+      });
+
+      const valorTotal = servicosAjustados.reduce(
         (total, servico) =>
           total + (servico.valor - (servico.valorDeducoes || 0)),
         0,
@@ -128,20 +171,57 @@ export class NFSeService {
         );
       }
 
-      const faturamento = parseFloat(contribuinte.faturamento || '0');
-      const tipoTomador = tomador.tipoPessoa;
+      // Recalcula o faturamento dos últimos 12 meses antes de adicionar a nova nota
+      const faturamentoAtual = await this.resetFaturamento(contribuinte.id);
+      const novoFaturamento = faturamentoAtual + valorTotal;
+
+      // Verifica o limite do regime tributário
+      const limiteRegime =
+        LIMITES_REGIME_TRIBUTARIO[contribuinte.regime_tributario];
+      let alertaFaturamento: string | null = null;
+
+      if (novoFaturamento > limiteRegime) {
+        alertaFaturamento = `Atenção: O faturamento acumulado (R$ ${novoFaturamento.toFixed(2)}) ultrapassou o limite do ${contribuinte.regime_tributario} (R$ ${limiteRegime.toFixed(2)}). Entre em contato com seu contador para avaliar a possibilidade de reenquadramento.`;
+
+        // Salva o alerta na tabela AlertaFaturamento
+        await prisma.alertaFaturamento.create({
+          data: {
+            contribuinteId: contribuinte.id,
+            mensagem: alertaFaturamento,
+            faturamento: novoFaturamento.toString(),
+            dataAlerta: new Date(),
+          },
+        });
+
+        // Busca o e-mail do contribuinte ou do usuário associado
+        const email = contribuinte.Usuario?.email;
+        if (email) {
+          await this.emailQueueService.addEmailJob({
+            to: email,
+            subject: `Alerta de Faturamento - Limite do ${contribuinte.regime_tributario} Ultrapassado`,
+            template: './alerta-faturamento',
+            context: {
+              nome: contribuinte.nome,
+              mensagem: alertaFaturamento,
+              faturamentoAtual: novoFaturamento.toFixed(2),
+              limiteSimplesNacional: limiteRegime.toFixed(2),
+            },
+          });
+        }
+      }
+
+      const tipoTomador = tomador.tipo_pessoa;
 
       const { servicosDetalhados, totalImposto, totalImpostosDevidos } =
         await this.notafiscalUtilsService.calcularImpostos(
-          createNotaFiscalServicoDto.servicos.map((s) => ({
+          servicosAjustados.map((s) => ({
             codigo: s.codigo,
-            discriminacao: s.discriminacao,
             valor: s.valor,
             valorDeducoes: s.valorDeducoes,
-            aliquota: s.aliquota, // Passa a alíquota informada pelo usuário
+            aliquota: s.aliquota,
           })),
           contribuinte.regime_tributario,
-          faturamento,
+          faturamentoAtual,
           createNotaFiscalServicoDto.issRetido || false,
           createNotaFiscalServicoDto.pisRetido || false,
           createNotaFiscalServicoDto.cofinsRetido || false,
@@ -150,6 +230,7 @@ export class NFSeService {
           createNotaFiscalServicoDto.inssRetido || false,
           tipoTomador,
           contribuinte.tipo_recolhimento,
+          contribuinte.codigo_municipio,
         );
 
       if (
@@ -163,7 +244,7 @@ export class NFSeService {
       }
 
       const chaveAcesso = this.notafiscalUtilsService.gerarChaveAcesso({
-        ufs: contribuinte.uf ?? 'SP',
+        ufs: contribuinte.uf ?? 'CE',
         anoMes: new Date().toISOString().slice(0, 7).replace('-', ''),
         cnpj: contribuinte.cnpj_cpf.replace(/[^\d]+/g, ''),
         modelo: '55',
@@ -173,9 +254,11 @@ export class NFSeService {
         tipoNotaFiscal: 'SERVICO',
       });
 
-      const discriminacaoGeral =
+      const discriminacaoGeral: string =
         createNotaFiscalServicoDto.discriminacao ||
-        servicosDetalhados.map((s) => s.descricao).join('; ');
+        servicosDetalhados
+          .map((s: { descricao: string }) => s.descricao)
+          .join('; ');
 
       const notaFiscal = await prisma.notaFiscal.create({
         data: {
@@ -198,6 +281,9 @@ export class NFSeService {
           tomadorId: tomador.id,
           servicos: {
             create: servicosDetalhados.map((servico) => ({
+              servicoPorMunicipioId: servicosAjustados.find(
+                (s) => s.codigo === servico.codigo,
+              )!.servicoPorMunicipioId,
               codigo: servico.codigo,
               discriminacao: servico.descricao,
               valor: servico.valorBase,
@@ -221,7 +307,7 @@ export class NFSeService {
         include: {
           servicos: { include: { impostos: true } },
           tomador: true,
-          contribuinte: true,
+          contribuinte: { include: { municipio: true } },
           nfseDetalhes: true,
         },
       });
@@ -244,12 +330,12 @@ export class NFSeService {
             numero_casa: contribuinte.numero_casa || '',
             complemento: contribuinte.complemento || '',
             bairro: contribuinte.bairro || '',
-            codigo_municipio: contribuinte.codigo_municipio || null,
+            codigo_municipio: contribuinte.codigo_municipio,
             cep: contribuinte.cep || '',
             telefone_celular: contribuinte.telefone_celular || '',
             telefone_comercial: contribuinte.telefone_comercial || '',
             uf: contribuinte.uf || '',
-            municipio: contribuinte.municipio || '',
+            municipio: contribuinte.municipio,
             inscricao_municipal: contribuinte.inscricao_municipal || '',
             pis_pasep_nit: contribuinte.pis_pasep_nit || '',
             faturamento: contribuinte.faturamento || '',
@@ -258,20 +344,20 @@ export class NFSeService {
             status: contribuinte.status,
             cnae: contribuinte.cnae,
             usuario: contribuinte.Usuario ?? ({} as Usuario),
+            ultimoResetFaturamento: contribuinte.ultimoResetFaturamento,
           },
           tomador: {
-            tipoPessoa: tomador.tipoPessoa,
-            cpfCnpj: tomador.cpfCnpj,
-            razaoSocial: tomador.razaoSocial,
+            tipo_pessoa: tomador.tipo_pessoa,
+            cpf_cnpj: tomador.cpf_cnpj,
+            razao_social: tomador.razao_social,
             nome: tomador.nome,
             endereco: tomador.endereco || '',
             numero: tomador.numero || '',
             bairro: tomador.bairro || '',
-            codigo_municipio: tomador.codigo_municipio || null,
+            codigoIbge: tomador.codigoIbge || '',
             cidade: tomador.cidade || '',
             estado: tomador.estado || '',
             cep: tomador.cep || '',
-            municipio: tomador.municipio || '',
             uf: tomador.uf || '',
             telefone: tomador.telefone || '',
             email: tomador.email || '',
@@ -290,7 +376,7 @@ export class NFSeService {
       } catch (error) {
         console.error('Erro ao gerar XML da NFS-e:', error);
         throw new BadRequestException(
-          'Erro ao gerar XML da NFS-e: ' + error.message,
+          'Erro ao gerar XML da NFS-e: ' + (error as Error).message,
         );
       }
 
@@ -302,11 +388,16 @@ export class NFSeService {
         },
       });
 
+      // Atualiza o faturamento do contribuinte
+      await prisma.contribuinte.update({
+        where: { id: contribuinte.id },
+        data: { faturamento: novoFaturamento.toString() },
+      });
+
       return {
         message: 'Nota Fiscal de Serviço criada com sucesso.',
         data: {
           ...notaFiscal,
-          xml: xmlNFSe,
           nfseDetalhes,
           impostos: {
             totalImposto,
@@ -321,6 +412,8 @@ export class NFSeService {
             })),
           },
         },
+        faturamentoUltimos12Meses: novoFaturamento.toFixed(2),
+        alertaFaturamento,
       };
     });
   }
@@ -398,14 +491,16 @@ export class NFSeService {
         contribuinte: {
           include: {
             Usuario: true,
+            municipio: true,
           },
         },
         nfseDetalhes: true,
         NotaFiscalItemServico: true,
-        tomador: true,
+        tomador: true, // Removemos a inclusão de municipio
         servicos: {
           include: {
             impostos: true,
+            servicoPorMunicipio: true,
           },
         },
       },
@@ -463,10 +558,9 @@ export class NFSeService {
       }
       where.contribuinteId = usuario.contribuinteId;
     } else {
-      where.contribuinteId = id; // Usa o ID da rota se for ADMIN ou GESTOR
+      where.contribuinteId = id;
     }
 
-    // Pesquisar por nome do tomador, razão social, número e série da nota fiscal
     if (search) {
       const trimmedSearch = search.trim();
       if (trimmedSearch) {
@@ -478,7 +572,7 @@ export class NFSeService {
           },
           {
             tomador: {
-              razaoSocial: { contains: trimmedSearch, mode: 'insensitive' },
+              razao_social: { contains: trimmedSearch, mode: 'insensitive' },
             },
           },
           {
@@ -495,12 +589,12 @@ export class NFSeService {
       where.dataEmissao = {};
       if (dataInicio) {
         const startDate = new Date(dataInicio);
-        startDate.setUTCHours(0, 0, 0, 0); // Usa UTC pra consistência
+        startDate.setUTCHours(0, 0, 0, 0);
         where.dataEmissao.gte = startDate;
       }
       if (dataFim) {
         const endDate = new Date(dataFim);
-        endDate.setUTCHours(23, 59, 59, 999); // Usa UTC pra consistência
+        endDate.setUTCHours(23, 59, 59, 999);
         where.dataEmissao.lte = endDate;
       }
     }
@@ -517,14 +611,16 @@ export class NFSeService {
         contribuinte: {
           include: {
             Usuario: true,
+            municipio: true,
           },
         },
         nfseDetalhes: true,
         NotaFiscalItemServico: true,
-        tomador: true,
+        tomador: true, // Removemos a inclusão de municipio
         servicos: {
           include: {
             impostos: true,
+            servicoPorMunicipio: true,
           },
         },
       },
@@ -553,7 +649,6 @@ export class NFSeService {
   ): Promise<
     { date: string; notasEmitidas: number; notasCanceladas: number }[]
   > {
-    // Verifica permissão do usuário
     if (
       usuario.role === 'CONTRIBUINTE' &&
       usuario.contribuinteId !== contribuinteId
@@ -563,7 +658,6 @@ export class NFSeService {
       );
     }
 
-    // Define o intervalo de tempo
     const days =
       query.timeRange === TimeRange.NINETY_DAYS
         ? 90
@@ -571,10 +665,9 @@ export class NFSeService {
           ? 30
           : 7;
     const startDate = new Date();
-    startDate.setDate(startDate.getDate() - (days - 1)); // Ajuste pra incluir o dia atual
-    startDate.setHours(0, 0, 0, 0); // Zera o horário pra pegar o início do dia
+    startDate.setDate(startDate.getDate() - (days - 1));
+    startDate.setHours(0, 0, 0, 0);
 
-    // Busca os dados agrupados por dia
     const rawResult = await this.prisma.$queryRaw<
       { date: string; notasEmitidas: string; notasCanceladas: string }[]
     >`
@@ -589,14 +682,12 @@ export class NFSeService {
       ORDER BY date ASC
     `;
 
-    // Formata os resultados
     const formattedResult = rawResult.map((item) => ({
       date: item.date,
       notasEmitidas: Number(item.notasEmitidas) || 0,
       notasCanceladas: Number(item.notasCanceladas) || 0,
     }));
 
-    // Preenche os dias faltantes
     const allDays = this.fillMissingDays(formattedResult, days);
 
     return allDays;
@@ -633,10 +724,10 @@ export class NFSeService {
 
     const startOfPeriod = new Date(year, month, 1);
     const endOfPeriod = new Date(year, month + 1, 0);
-    endOfPeriod.setHours(23, 59, 59, 999); // Ajuste para incluir o dia inteiro
+    endOfPeriod.setHours(23, 59, 59, 999);
     const startOfLastPeriod = new Date(year, month - 1, 1);
     const endOfLastPeriod = new Date(year, month, 0);
-    endOfLastPeriod.setHours(23, 59, 59, 999); // Ajuste no período anterior também
+    endOfLastPeriod.setHours(23, 59, 59, 999);
 
     const currentPeriod = await this.prisma.$queryRaw<
       {
@@ -707,7 +798,6 @@ export class NFSeService {
     chaveAcesso: string,
     usuario: Usuario,
   ) {
-    // Verificar contribuinte
     await this.verificarContribuinte(usuario, contribuinteId);
 
     if (
@@ -719,11 +809,14 @@ export class NFSeService {
       );
     }
 
-    // Buscar nota fiscal pela chave de acesso e contribuinteId
     const notafiscal = await this.prisma.notaFiscal.findFirst({
       where: {
         chaveAcesso,
         contribuinteId,
+      },
+      include: {
+        contribuinte: { include: { municipio: true } },
+        tomador: true, // Removemos a inclusão de municipio
       },
     });
 
@@ -737,12 +830,15 @@ export class NFSeService {
       );
     }
 
-    // Atualizar o status
     const updatedNotaFiscal = await this.prisma.notaFiscal.update({
       where: { id: notafiscal.id },
       data: {
         status: 'CANCELADA',
         updatedAt: new Date(),
+      },
+      include: {
+        contribuinte: { include: { municipio: true } },
+        tomador: true, // Removemos a inclusão de municipio
       },
     });
 
@@ -755,11 +851,14 @@ export class NFSeService {
         id,
       },
       include: {
-        contribuinte: true,
-        tomador: true,
+        contribuinte: {
+          include: { municipio: true },
+        },
+        tomador: true, // Removemos a inclusão de municipio
         servicos: {
           include: {
             impostos: true,
+            servicoPorMunicipio: true,
           },
         },
         nfseDetalhes: true,
@@ -801,5 +900,130 @@ export class NFSeService {
       });
     }
     return result;
+  }
+
+  async getAlertasFaturamento(
+    contribuinteId: number,
+  ): Promise<AlertaFaturamento[]> {
+    const notificacoesFaturamento =
+      await this.prisma.alertaFaturamento.findMany({
+        where: { contribuinteId },
+        orderBy: { dataAlerta: 'desc' },
+      });
+
+    return notificacoesFaturamento as AlertaFaturamento[];
+  }
+  // Método para obter o faturamento inicial (chamado ao carregar a tela no front-end)
+  async getFaturamentoUltimos12Meses(contribuinteId: number, usuario: Usuario) {
+    await this.verificarContribuinte(usuario, contribuinteId);
+
+    // Recalcula o faturamento dos últimos 12 meses e atualiza a coluna faturamento
+    const faturamento = await this.resetFaturamento(contribuinteId);
+
+    const contribuinte = await this.prisma.contribuinte.findUnique({
+      where: { id: contribuinteId },
+    });
+
+    if (!contribuinte) {
+      throw new NotFoundException('Contribuinte não encontrado.');
+    }
+
+    const limiteRegime =
+      LIMITES_REGIME_TRIBUTARIO[contribuinte.regime_tributario];
+    let alertaFaturamento: string | null = null;
+
+    if (faturamento > limiteRegime) {
+      alertaFaturamento = `Atenção: O faturamento acumulado (R$ ${faturamento.toFixed(2)}) ultrapassou o limite do ${contribuinte.regime_tributario} (R$ ${limiteRegime.toFixed(2)}). Entre em contato com seu contador para avaliar a possibilidade de reenquadramento.`;
+    }
+
+    return {
+      faturamentoUltimos12Meses: faturamento.toFixed(2),
+      alertaFaturamento,
+    };
+  }
+
+  async getFaturamentoAnual(contribuinteId: number, usuario: Usuario) {
+    await this.verificarContribuinte(usuario, contribuinteId);
+
+    const faturamentoAnual = await this.prisma.faturamentoAnual.findMany({
+      where: { contribuinteId },
+      orderBy: { ano: 'desc' },
+    });
+
+    return faturamentoAnual.map((item) => ({
+      ano: item.ano,
+      faturamento: parseFloat(item.faturamento).toFixed(2),
+    }));
+  }
+
+  async resetFaturamento(contribuinteId: number) {
+    const contribuinte = await this.prisma.contribuinte.findUnique({
+      where: { id: contribuinteId },
+    });
+
+    if (!contribuinte) {
+      throw new NotFoundException('Contribuinte não encontrado.');
+    }
+
+    const hoje = new Date();
+    const anoAtual = hoje.getFullYear();
+    const dataInicio = new Date();
+    dataInicio.setFullYear(dataInicio.getFullYear() - 1);
+
+    // Verifica se o reset é necessário
+    const ultimoReset = contribuinte.ultimoResetFaturamento;
+    let faturamentoAtual = parseFloat(contribuinte.faturamento || '0');
+
+    // Se o último reset foi antes do início do período de 12 meses ou nunca foi feito, recalcula o faturamento
+    if (!ultimoReset || ultimoReset < dataInicio) {
+      const notasFiscais = await this.prisma.notaFiscal.findMany({
+        where: {
+          contribuinteId,
+          dataEmissao: {
+            gte: dataInicio,
+          },
+        },
+      });
+
+      faturamentoAtual = notasFiscais.reduce(
+        (total, nota) => total + parseFloat(nota.valorTotal.toString()),
+        0,
+      );
+
+      // Verifica se o faturamento do ano anterior precisa ser salvo
+      const anoAnterior = anoAtual - 1;
+      const faturamentoAnterior = parseFloat(contribuinte.faturamento || '0');
+
+      if (faturamentoAnterior > 0) {
+        const faturamentoAnualExistente =
+          await this.prisma.faturamentoAnual.findFirst({
+            where: {
+              contribuinteId,
+              ano: anoAnterior,
+            },
+          });
+
+        if (!faturamentoAnualExistente) {
+          await this.prisma.faturamentoAnual.create({
+            data: {
+              contribuinteId,
+              ano: anoAnterior,
+              faturamento: faturamentoAnterior.toString(),
+            },
+          });
+        }
+      }
+
+      // Atualiza o faturamento e a data do último reset
+      await this.prisma.contribuinte.update({
+        where: { id: contribuinteId },
+        data: {
+          faturamento: faturamentoAtual.toString(),
+          ultimoResetFaturamento: new Date(),
+        },
+      });
+    }
+
+    return faturamentoAtual;
   }
 }

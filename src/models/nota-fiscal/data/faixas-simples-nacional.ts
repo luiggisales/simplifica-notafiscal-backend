@@ -1,22 +1,19 @@
 export const FAIXAS_SIMPLES_NACIONAL = [
-  { min: 0.01, max: 180000.0, aliquota: 2.0 },
-  { min: 180000.01, max: 360000.0, aliquota: 2.79 },
-  { min: 360000.01, max: 540000.0, aliquota: 3.5 },
-  { min: 540000.01, max: 720000.0, aliquota: 3.84 },
-  { min: 720000.01, max: 900000.0, aliquota: 3.87 },
-  { min: 900000.01, max: 1080000.0, aliquota: 4.23 },
-  { min: 1080000.01, max: 1260000.0, aliquota: 4.26 },
-  { min: 1260000.01, max: 1440000.0, aliquota: 4.31 },
-  { min: 1440000.01, max: 1620000.0, aliquota: 4.61 },
-  { min: 1620000.01, max: 1800000.0, aliquota: 4.65 },
-  { min: 1800000.01, max: 1980000.0, aliquota: 5.0 },
-  { min: 1980000.01, max: 2160000.0, aliquota: 5.0 },
-  { min: 2160000.01, max: 2340000.0, aliquota: 5.0 },
-  { min: 2340000.01, max: 2520000.0, aliquota: 5.0 },
-  { min: 2520000.01, max: 2700000.0, aliquota: 5.0 },
-  { min: 2700000.01, max: 2880000.0, aliquota: 5.0 },
-  { min: 2880000.01, max: 3060000.0, aliquota: 5.0 },
-  { min: 3060000.01, max: 3240000.0, aliquota: 5.0 },
-  { min: 3240000.01, max: 3420000.0, aliquota: 5.0 },
-  { min: 3420000.01, max: 999999999.0, aliquota: 5.0 },
+  { min: 0.01, max: 180000.0, aliquota: 6.0 }, // 1ª faixa
+  { min: 180000.01, max: 360000.0, aliquota: 8.6 }, // 2ª faixa (média)
+  { min: 360000.01, max: 720000.0, aliquota: 10.8 }, // 3ª faixa (média)
+  { min: 720000.01, max: 1800000.0, aliquota: 13.5 }, // 4ª faixa (média)
+  { min: 1800000.01, max: 3600000.0, aliquota: 17.25 }, // 5ª faixa (média)
+  { min: 3600000.01, max: 4800000.0, aliquota: 19.5 }, // 6ª faixa (média)
+  { min: 4800000.01, max: 999999999.0, aliquota: 19.5 }, // Acima do limite
 ];
+
+export const LIMITE_SIMPLES_NACIONAL = 4800000.0; // Limite em 2025
+
+export type FaixaSimplesNacional = {
+  min: number;
+  max: number;
+  aliquota: number;
+};
+
+export type FaixasSimplesNacional = FaixaSimplesNacional[];

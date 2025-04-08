@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-return */
 import {
   Body,
   Controller,
@@ -12,12 +13,12 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { Role, Usuario } from '@prisma/client';
+import { AlertaFaturamento, Role, Usuario } from '@prisma/client';
 import { RoleDecorator } from 'src/auth/decorators/role.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt.guard';
 import { RolesGuard } from 'src/auth/guards/role.guard';
 import { UsuarioDecorator } from '../decorator/usuario.decorator';
-import { NotaFiscalUtilsService } from '../nota-fiscal.-utils.service';
+import { NotaFiscalUtilsService } from '../nota-fiscal-utils.service';
 import { CreateNotaFiscalServicoDto } from './dto/servico/create-nfs-e.dto';
 import { FindAllNfseDto } from './dto/servico/find-all-nfs-e.dto';
 import { FindAllNfseHistoricoDto } from './dto/servico/find-all-nfse-historico.dto';
@@ -28,7 +29,7 @@ import { NFSeService } from './nfse.service';
 export class NFSeController {
   constructor(
     private readonly nfseService: NFSeService,
-    private readonly notafiscalUtilsService: NotaFiscalUtilsService,
+    private readonly notaFiscalUtilsService: NotaFiscalUtilsService,
   ) {}
 
   @Post()
@@ -95,10 +96,16 @@ export class NFSeController {
     return await this.nfseService.getNfseResumo(id, { month, year }, usuario);
   }
 
-  @Get('/servicos-permitidos')
+  @Get('servicos-permitidos')
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
-  async getServicosPermitidos(@Query('search') search?: string) {
-    return await this.notafiscalUtilsService.getServicosPermitidos(search);
+  async getServicosPermitidos(
+    @UsuarioDecorator() usuario: Usuario,
+    @Query('search') search?: string,
+  ) {
+    return await this.notaFiscalUtilsService.getServicosPermitidos(
+      usuario,
+      search,
+    );
   }
 
   @Get('validar')
@@ -108,7 +115,7 @@ export class NFSeController {
     @Query('codigoVerificacao') codigoVerificacao: string,
     @Res() res,
   ) {
-    const resultado = await this.notafiscalUtilsService.validarNota(
+    const resultado = await this.notaFiscalUtilsService.validarNota(
       chaveAcesso,
       codigoVerificacao,
     );
@@ -149,6 +156,35 @@ export class NFSeController {
         </body>
         </html>
       `);
+  }
+
+  @Get('contribuinte/:contribuinteId/notificacao-faturamento')
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async getNotificacaoFaturamento(
+    @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
+  ): Promise<AlertaFaturamento[]> {
+    return await this.nfseService.getAlertasFaturamento(contribuinteId);
+  }
+
+  @Get('faturamento/:contribuinteId')
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async getFaturamento(
+    @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
+    @UsuarioDecorator() usuario: Usuario,
+  ) {
+    return this.nfseService.getFaturamentoUltimos12Meses(
+      contribuinteId,
+      usuario,
+    );
+  }
+
+  @Get('faturamento-anual/:contribuinteId')
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async getFaturamentoAnual(
+    @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
+    @UsuarioDecorator() usuario: Usuario,
+  ) {
+    return this.nfseService.getFaturamentoAnual(contribuinteId, usuario);
   }
 
   @Get(':id')

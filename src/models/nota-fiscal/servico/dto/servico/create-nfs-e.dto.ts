@@ -9,8 +9,6 @@ import {
   IsOptional,
   IsPositive,
   IsString,
-  Max,
-  Min,
   ValidateNested,
 } from 'class-validator';
 
@@ -24,17 +22,8 @@ export class ServicoDto {
   @IsPositive({ message: 'O campo "valor" deve ser maior que zero.' })
   valor: number;
 
-  @IsString({ message: 'O campo "discriminacao" deve ser uma string.' })
-  discriminacao: string;
-
   @IsNumber({}, { message: 'O campo "valorDeducoes" deve ser um número.' })
   valorDeducoes: number;
-
-  @IsNumber({}, { message: 'O campo "aliquota" deve ser um número.' })
-  @Min(0, { message: 'A alíquota deve ser maior ou igual a 0.' })
-  @Max(5, { message: 'A alíquota não pode ser maior que 5%.' })
-  @IsOptional()
-  aliquota: number; // Novo campo pra alíquota
 }
 
 export class CreateNotaFiscalServicoDto {

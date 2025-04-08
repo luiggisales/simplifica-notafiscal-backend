@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, Tomador } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateTomadorDto } from './dto/create-tomador.dto';
 
@@ -11,7 +11,10 @@ import { CreateTomadorDto } from './dto/create-tomador.dto';
 export class TomadorService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(createTomadorDto: CreateTomadorDto, contribuinteId: number) {
+  async create(
+    createTomadorDto: CreateTomadorDto,
+    contribuinteId: number,
+  ): Promise<Tomador> {
     return this.prisma.$transaction(async (prisma) => {
       // Valida se o contribuinte existe
       const contribuinte = await prisma.contribuinte.findUnique({
@@ -22,10 +25,10 @@ export class TomadorService {
         throw new NotFoundException('Contribuinte não encontrado');
       }
 
-      // Verifica se já existe um tomador com o mesmo cpfCnpj para o mesmo contribuinte
+      // Verifica se já existe um tomador com o mesmo cpf_cnpj para o mesmo contribuinte
       const existingTomadorWithCpfCnpj = await prisma.tomador.findFirst({
         where: {
-          cpfCnpj: createTomadorDto.cpfCnpj,
+          cpf_cnpj: createTomadorDto.cpf_cnpj,
           contribuinteId,
         },
       });
@@ -56,35 +59,43 @@ export class TomadorService {
         // Cria o tomador
         const tomador = await prisma.tomador.create({
           data: {
-            ...createTomadorDto,
+            cpf_cnpj: createTomadorDto.cpf_cnpj,
+            razao_social: createTomadorDto.razao_social || '',
             nome: createTomadorDto.nome || '',
+            tipo_pessoa: createTomadorDto.tipo_pessoa,
+            endereco: createTomadorDto.endereco,
+            numero: createTomadorDto.numero,
+            bairro: createTomadorDto.bairro,
+            codigoIbge: createTomadorDto.codigoIbge || null, // Novo campo
+            cidade: createTomadorDto.cidade,
+            estado: createTomadorDto.estado,
+            cep: createTomadorDto.cep,
+            uf: createTomadorDto.uf,
+            telefone: createTomadorDto.telefone,
             email: createTomadorDto.email || '',
-            razaoSocial: createTomadorDto.razaoSocial || '',
-            cpfCnpj: createTomadorDto.cpfCnpj,
             contribuinteId,
             createdAt: new Date(),
             updatedAt: new Date(),
           },
           select: {
             id: true,
-            cpfCnpj: true,
-            razaoSocial: true,
+            cpf_cnpj: true,
+            razao_social: true,
             nome: true,
-            tipoPessoa: true,
+            tipo_pessoa: true,
             endereco: true,
             numero: true,
             bairro: true,
+            codigoIbge: true, // Novo campo
             cidade: true,
             estado: true,
             cep: true,
-            municipio: true,
             uf: true,
             telefone: true,
             email: true,
             contribuinteId: true,
             createdAt: true,
             updatedAt: true,
-            codigo_municipio: true,
           },
         });
 
@@ -94,8 +105,7 @@ export class TomadorService {
           if (
             error.code === 'P2002' &&
             error.meta &&
-            error.meta.target &&
-            error.meta.target === 'cpfCnpj_unique'
+            (error.meta.target as string[]).includes('cpf_cnpj')
           ) {
             throw new BadRequestException(
               'Já existe um tomador com este CPF/CNPJ',
@@ -107,29 +117,28 @@ export class TomadorService {
     });
   }
 
-  async findAllByContribuinte(contribuinteId: number) {
+  async findAllByContribuinte(contribuinteId: number): Promise<Tomador[]> {
     return this.prisma.tomador.findMany({
       where: { contribuinteId },
       select: {
         id: true,
-        cpfCnpj: true,
-        razaoSocial: true,
+        cpf_cnpj: true,
+        razao_social: true,
         nome: true,
-        tipoPessoa: true,
+        tipo_pessoa: true,
         endereco: true,
         numero: true,
         bairro: true,
+        codigoIbge: true,
         cidade: true,
         estado: true,
         cep: true,
-        municipio: true,
         uf: true,
         telefone: true,
         email: true,
         contribuinteId: true,
         createdAt: true,
         updatedAt: true,
-        codigo_municipio: true,
       },
     });
   }

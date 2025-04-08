@@ -1,29 +1,27 @@
-import { StatusContribuinte } from '@prisma/client';
 import {
-  ArrayNotEmpty,
-  IsArray,
+  RegimeTributario,
+  StatusContribuinte,
+  TipoRecolhimento,
+} from '@prisma/client';
+import { Type } from 'class-transformer';
+import {
   IsEnum,
   IsNotEmpty,
-  IsNumber,
   IsNumberString,
   IsOptional,
-  IsPositive,
   IsString,
   Matches,
+  ValidateNested,
 } from 'class-validator';
 
-export enum TipoRecolhimento {
-  EMPRESA = 'EMPRESA',
-  AUTÔNOMO = 'AUTÔNOMO',
-  SOCIEDADES_DE_PROFISSIONAIS = 'SOCIEDADES_DE_PROFISSIONAIS',
-}
+class CnaeSecundarioDto {
+  @IsString()
+  @IsNotEmpty()
+  codigo: string;
 
-export enum RegimeTributario {
-  SIMPLES_NACIONAL = 'SIMPLES_NACIONAL',
-  LUCRO_PRESUMIDO = 'LUCRO_PRESUMIDO',
-  LUCRO_REAL = 'LUCRO_REAL',
-  MEI = 'MEI',
-  REGIME_DE_TRIBUTACAO_DO_SIMPLES_NACIONAL_PARA_MEI = 'REGIME_DE_TRIBUTACAO_DO_SIMPLES_NACIONAL_PARA_MEI',
+  @IsString()
+  @IsNotEmpty()
+  descricao: string;
 }
 
 export class CreateContribuinteDto {
@@ -59,10 +57,9 @@ export class CreateContribuinteDto {
   @IsOptional()
   bairro?: string;
 
-  @IsNumber({}, { message: 'O código do município deve ser um número.' })
-  @IsOptional()
-  @IsPositive({ message: 'O código do município deve ser maior que zero.' })
-  codigo_municipio?: number;
+  @IsString({ message: 'O código IBGE do município deve ser uma string.' })
+  @IsNotEmpty({ message: 'O código IBGE do município é obrigatório' })
+  codigo_ibge: string;
 
   @IsString({ message: 'O CEP deve ser uma string.' })
   @IsOptional()
@@ -79,10 +76,6 @@ export class CreateContribuinteDto {
   @IsString({ message: 'A UF deve ser uma string.' })
   @IsOptional()
   uf?: string;
-
-  @IsString({ message: 'O município deve ser uma string.' })
-  @IsOptional()
-  municipio?: string;
 
   @IsString({ message: 'A inscrição municipal deve ser uma string.' })
   @IsOptional()
@@ -114,12 +107,10 @@ export class CreateContribuinteDto {
   @IsOptional()
   cnae?: string;
 
-  @IsArray({ message: 'Os CNAEs Secundários devem ser uma lista de objetos.' })
+  @ValidateNested({ each: true })
+  @Type(() => CnaeSecundarioDto)
   @IsOptional()
-  @ArrayNotEmpty({
-    message: 'A lista de CNAEs Secundários não pode estar vazia.',
-  })
-  cnaesSecundarios?: { codigo: string; descricao: string }[];
+  cnaesSecundarios?: CnaeSecundarioDto[];
 
   @IsEnum(StatusContribuinte, {
     message: 'O status deve ser um dos seguintes: ATIVO, INATIVO.',

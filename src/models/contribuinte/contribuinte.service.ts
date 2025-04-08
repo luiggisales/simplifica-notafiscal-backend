@@ -1,15 +1,21 @@
-import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma, RegimeTributario } from '@prisma/client';
-import { PrismaService } from 'src/prisma/prisma.service';
 import {
-  CreateContribuinteDto,
-  TipoRecolhimento,
-} from './dto/create-contribuinte.dto';
+  BadRequestException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma, RegimeTributario, TipoRecolhimento } from '@prisma/client';
+import { PrismaService } from 'src/prisma/prisma.service';
+import { MunicipioService } from '../municipio/municipio.service';
+import { CreateContribuinteDto } from './dto/create-contribuinte.dto';
 import { UpdateContribuinteDto } from './dto/update-contribuinte.dto';
 
 @Injectable()
 export class ContribuinteService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly municipioService: MunicipioService,
+  ) {}
 
   async create(
     usuarioId: number,
@@ -17,33 +23,36 @@ export class ContribuinteService {
   ) {
     // Validar se o usuário já possui um contribuinte
     const usuario = await this.prisma.usuario.findUnique({
-      where: {
-        id: usuarioId,
-      },
-      include: {
-        contribuinte: true,
-      },
+      where: { id: usuarioId },
+      include: { contribuinte: true },
     });
 
     if (!usuario) {
-      throw new BadRequestException('Usuário nao encontrado');
+      throw new BadRequestException('Usuário não encontrado');
     }
 
-    if (usuario?.contribuinte) {
-      throw new BadRequestException('Usuario já possui um contribuinte');
+    if (usuario.contribuinte) {
+      throw new BadRequestException('Usuário já possui um contribuinte');
     }
 
     // Validar se o contribuinte já existe
-    const contribuinte = await this.prisma.contribuinte.findUnique({
-      where: {
-        cnpj_cpf: createContribuinteDto?.cnpj_cpf,
-      },
+    const contribuinteExistente = await this.prisma.contribuinte.findUnique({
+      where: { cnpj_cpf: createContribuinteDto.cnpj_cpf },
     });
 
-    if (contribuinte) {
+    if (contribuinteExistente) {
       throw new BadRequestException('Contribuinte já cadastrado');
     }
 
+    const municipio = await this.municipioService.findByCodigoIbge(
+      createContribuinteDto.codigo_ibge.toString(),
+    );
+
+    if (!municipio) {
+      throw new NotFoundException(
+        `Município com código IBGE ${createContribuinteDto.codigo_ibge} não encontrado`,
+      );
+    }
     // Garantir que todos os campos obrigatórios sejam strings
     const novoContribuinte = await this.prisma.contribuinte.create({
       data: {
@@ -54,21 +63,20 @@ export class ContribuinteService {
         numero_casa: createContribuinteDto.numero_casa || '',
         complemento: createContribuinteDto.complemento || '',
         bairro: createContribuinteDto.bairro || '',
-        codigo_municipio: createContribuinteDto.codigo_municipio || null,
+        codigo_municipio: municipio.id, // Usar o ID do município
         cep: createContribuinteDto.cep || '',
         telefone_comercial: createContribuinteDto.telefone_comercial || '',
         telefone_celular: createContribuinteDto.telefone_celular || '',
         uf: createContribuinteDto.uf || '',
-        municipio: createContribuinteDto.municipio || '',
         inscricao_municipal: createContribuinteDto.inscricao_municipal || '',
         pis_pasep_nit: createContribuinteDto.pis_pasep_nit || '',
         faturamento: createContribuinteDto.faturamento || '',
         tipo_recolhimento:
           (createContribuinteDto.tipo_recolhimento as TipoRecolhimento) ||
-          ('' as TipoRecolhimento),
+          'AUTÔNOMO',
         regime_tributario:
           (createContribuinteDto.regime_tributario as RegimeTributario) ||
-          ('' as RegimeTributario),
+          'SIMPLES_NACIONAL',
         cnae: createContribuinteDto.cnae || '',
         CnaesSecundarios: {
           createMany: {
@@ -77,79 +85,52 @@ export class ContribuinteService {
         },
         status: 'ATIVO',
         Usuario: {
-          connect: {
-            id: usuarioId,
-          },
+          connect: { id: usuarioId },
         },
       },
+      include: { CnaesSecundarios: true, municipio: true },
     });
 
-    if (novoContribuinte) {
-      await this.prisma.usuario.update({
-        data: {
-          isContribuinteCadastroCompleto: true,
-        },
-        where: {
-          id: usuarioId,
-        },
-      });
-    }
+    // Atualizar o status do usuário
+    await this.prisma.usuario.update({
+      where: { id: usuarioId },
+      data: { isContribuinteCadastroCompleto: true },
+    });
 
     return {
       message: 'Contribuinte criado com sucesso!',
       status: HttpStatus.CREATED,
-      data: {
-        ...novoContribuinte,
-      },
+      data: novoContribuinte,
     };
   }
 
-  // Método para listar contribuintes com paginação, busca e filtro
   async findAll(
     page: number = 1,
     pageSize: number = 10,
-    search: string = '', // Parâmetro de busca (nome, cnpj, etc.)
-    filters: { [key: string]: string } = {}, // Filtros adicionais (como 'uf', 'bairro', etc.)
+    search: string = '',
+    filters: { [key: string]: any } = {},
   ) {
-    const skip = (page - 1) * pageSize; // Calcular o "skip" baseado na página
-    const take = pageSize; // Número de itens por página
+    const skip = (page - 1) * pageSize;
+    const take = pageSize;
 
-    // Filtros de busca dinâmicos
     const where: Prisma.ContribuinteWhereInput = {
       OR: [
-        {
-          nome: {
-            contains: search, // Busca por nome (filtro dinâmico)
-            mode: 'insensitive', // Insensível a maiúsculas/minúsculas
-          },
-        },
-        {
-          cnpj_cpf: {
-            contains: search, // Busca por cnpj/cpf
-            mode: 'insensitive',
-          },
-        },
-        {
-          razao_social: {
-            contains: search, // Busca por razão social
-            mode: 'insensitive',
-          },
-        },
+        { nome: { contains: search, mode: 'insensitive' } },
+        { cnpj_cpf: { contains: search, mode: 'insensitive' } },
+        { razao_social: { contains: search, mode: 'insensitive' } },
       ],
-      // Filtros adicionais, como 'uf', 'bairro', etc.
       ...filters,
     };
 
-    const contribuintes = await this.prisma.contribuinte.findMany({
-      skip: skip,
-      take: take,
-      where: where,
-    });
-
-    // Contar o total de contribuintes que atendem aos critérios de busca e filtro
-    const totalCount = await this.prisma.contribuinte.count({
-      where: where,
-    });
+    const [contribuintes, totalCount] = await Promise.all([
+      this.prisma.contribuinte.findMany({
+        skip,
+        take,
+        where,
+        include: { municipio: true, CnaesSecundarios: true },
+      }),
+      this.prisma.contribuinte.count({ where }),
+    ]);
 
     return {
       page,
@@ -163,19 +144,123 @@ export class ContribuinteService {
   async findOne(id: number) {
     const contribuinte = await this.prisma.contribuinte.findUnique({
       where: { id },
+      include: { municipio: true, CnaesSecundarios: true, Usuario: true },
     });
+
+    if (!contribuinte) {
+      throw new NotFoundException('Contribuinte não encontrado');
+    }
 
     return contribuinte;
   }
 
-  update(id: number, updateContribuinteDto: UpdateContribuinteDto) {
+  async update(id: number, updateContribuinteDto: UpdateContribuinteDto) {
+    const contribuinteExistente = await this.prisma.contribuinte.findUnique({
+      where: { id },
+    });
+
+    if (!contribuinteExistente) {
+      throw new NotFoundException('Contribuinte não encontrado');
+    }
+
+    // Validar se o município existe, se fornecido
+    let codigoMunicipio: number | undefined;
+    if (updateContribuinteDto.codigo_ibge) {
+      console.log(
+        'Validando código IBGE do município (update):',
+        updateContribuinteDto.codigo_ibge,
+      );
+      const municipio = await this.municipioService.findByCodigoIbge(
+        updateContribuinteDto.codigo_ibge.toString(),
+      );
+
+      if (!municipio) {
+        throw new NotFoundException(
+          `Município com código IBGE ${updateContribuinteDto.codigo_ibge} não encontrado`,
+        );
+      }
+      codigoMunicipio = municipio.id;
+    }
+
+    // Validar se o cnpj_cpf já existe em outro contribuinte
+    if (
+      updateContribuinteDto.cnpj_cpf &&
+      updateContribuinteDto.cnpj_cpf !== contribuinteExistente.cnpj_cpf
+    ) {
+      const contribuinteComCnpjCpf = await this.prisma.contribuinte.findUnique({
+        where: { cnpj_cpf: updateContribuinteDto.cnpj_cpf },
+      });
+      if (contribuinteComCnpjCpf) {
+        throw new BadRequestException(
+          'CNPJ/CPF já cadastrado para outro contribuinte',
+        );
+      }
+    }
+
+    const updatedContribuinte = await this.prisma.contribuinte.update({
+      where: { id },
+      data: {
+        nome: updateContribuinteDto.nome,
+        razao_social: updateContribuinteDto.razao_social,
+        cnpj_cpf: updateContribuinteDto.cnpj_cpf,
+        logradouro: updateContribuinteDto.logradouro,
+        numero_casa: updateContribuinteDto.numero_casa,
+        complemento: updateContribuinteDto.complemento,
+        bairro: updateContribuinteDto.bairro,
+        codigo_municipio: codigoMunicipio,
+        cep: updateContribuinteDto.cep,
+        telefone_comercial: updateContribuinteDto.telefone_comercial,
+        telefone_celular: updateContribuinteDto.telefone_celular,
+        uf: updateContribuinteDto.uf,
+        inscricao_municipal: updateContribuinteDto.inscricao_municipal,
+        pis_pasep_nit: updateContribuinteDto.pis_pasep_nit,
+        faturamento: updateContribuinteDto.faturamento,
+        tipo_recolhimento:
+          updateContribuinteDto.tipo_recolhimento as TipoRecolhimento,
+        regime_tributario:
+          updateContribuinteDto.regime_tributario as RegimeTributario,
+        cnae: updateContribuinteDto.cnae,
+        status: updateContribuinteDto.status,
+        CnaesSecundarios: updateContribuinteDto.cnaesSecundarios
+          ? {
+              deleteMany: {}, // Remove os existentes
+              createMany: { data: updateContribuinteDto.cnaesSecundarios },
+            }
+          : undefined,
+      },
+      include: { municipio: true, CnaesSecundarios: true },
+    });
+
     return {
-      id,
-      updateContribuinteDto,
+      message: 'Contribuinte atualizado com sucesso!',
+      status: HttpStatus.OK,
+      data: updatedContribuinte,
     };
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} contribuinte`;
+  async remove(id: number) {
+    const contribuinte = await this.prisma.contribuinte.findUnique({
+      where: { id },
+      include: { NotaFiscal: true, Tomador: true },
+    });
+
+    if (!contribuinte) {
+      throw new NotFoundException('Contribuinte não encontrado');
+    }
+
+    if (contribuinte.NotaFiscal.length > 0 || contribuinte.Tomador.length > 0) {
+      throw new BadRequestException(
+        'Contribuinte possui notas fiscais ou tomadores associados. Não pode ser deletado.',
+      );
+    }
+
+    await this.prisma.contribuinte.delete({
+      where: { id },
+    });
+
+    return {
+      message: 'Contribuinte removido com sucesso!',
+      status: HttpStatus.OK,
+    };
   }
 }

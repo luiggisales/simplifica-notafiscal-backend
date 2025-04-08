@@ -1,19 +1,42 @@
-/* eslint-disable @typescript-eslint/no-unsafe-return */
-import { Contribuinte, Tomador, Usuario } from '@prisma/client';
+import { Contribuinte, Municipio, Tomador, Usuario } from '@prisma/client';
 import { create } from 'xmlbuilder2';
 
 interface ContribuinteWithUsuario extends Contribuinte {
   usuario: Usuario;
 }
 
+// Interface para os serviços retornados pelo calcularImpostos
+interface ServicoDetalhado {
+  codigo: string;
+  descricao: string;
+  valorBase: number;
+  codigoTributacaoMunicipio: string;
+  aliquota: number;
+  impostos: {
+    valorIss: number;
+    valorPis: number;
+    valorCofins: number;
+    valorInss: number;
+    valorIr: number;
+    valorCsll: number;
+    valorLiquido: number;
+  };
+  valorDeducoes: number;
+}
+
+// Interface ajustada para NotaFiscalServico
 interface NotaFiscalServico {
   numero: string;
   serie: string;
   dataEmissao: Date;
   naturezaOperacao: string;
-  prestador: Omit<ContribuinteWithUsuario, 'id' | 'createdAt' | 'updatedAt'>;
-  tomador: Omit<Tomador, 'id' | 'createdAt' | 'updatedAt' | 'notasFiscais'>;
-  servicos: any[]; // Ajustado pra incluir impostos do calcularImpostos
+  prestador: Omit<ContribuinteWithUsuario, 'id' | 'createdAt' | 'updatedAt'> & {
+    municipio: Municipio;
+  };
+  tomador: Omit<Tomador, 'id' | 'createdAt' | 'updatedAt' | 'notasFiscais'> & {
+    codigoIbge: string;
+  };
+  servicos: ServicoDetalhado[];
   valorTotal: number;
   issRetido?: boolean;
   cofinsRetido?: boolean;
@@ -21,7 +44,7 @@ interface NotaFiscalServico {
   csllRetido?: boolean;
   inssRetido?: boolean;
   pisRetido?: boolean;
-  codigoVerificacao?: string; // Adicionado pra passar dinamicamente
+  codigoVerificacao?: string;
 }
 
 export function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
@@ -37,7 +60,7 @@ export function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
     .txt(notaFiscal.numero)
     .up()
     .ele('CodigoVerificacao')
-    .txt(notaFiscal.codigoVerificacao || 'TEMP') // Usa o código passado
+    .txt(notaFiscal.codigoVerificacao || 'TEMP')
     .up()
     .up()
     .ele('DataEmissao')
@@ -58,7 +81,6 @@ export function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
     .txt(notaFiscal.dataEmissao.toISOString())
     .up();
 
-  // Consolidando valores dos serviços
   const totalServicos = notaFiscal.servicos.reduce(
     (sum, s) => sum + s.valorBase,
     0,
@@ -166,10 +188,10 @@ export function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
       .txt(servico.codigoTributacaoMunicipio || servico.codigo)
       .up()
       .ele('Discriminacao')
-      .txt(servico.descricao || '')
+      .txt(servico.descricao || '') // A descrição já foi ajustada no create e calcularImpostos
       .up()
       .ele('CodigoMunicipio')
-      .txt(notaFiscal.prestador.codigo_municipio?.toString() || '2307700')
+      .txt(notaFiscal.prestador.municipio.codigoIbge || '2307700')
       .up();
   });
 
@@ -203,7 +225,7 @@ export function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
     .txt(notaFiscal.prestador.bairro || '')
     .up()
     .ele('CodigoMunicipio')
-    .txt(notaFiscal.prestador.codigo_municipio?.toString() || '2307700')
+    .txt(notaFiscal.prestador.municipio.codigoIbge || '2307700')
     .up()
     .ele('Uf')
     .txt(notaFiscal.prestador.uf || '')
@@ -230,13 +252,13 @@ export function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
     .ele('TomadorServico')
     .ele('IdentificacaoTomador')
     .ele('CpfCnpj')
-    .ele(notaFiscal.tomador.tipoPessoa === 'JURIDICA' ? 'Cnpj' : 'Cpf')
-    .txt(notaFiscal.tomador.cpfCnpj || '')
+    .ele(notaFiscal.tomador.tipo_pessoa === 'JURIDICA' ? 'Cnpj' : 'Cpf')
+    .txt(notaFiscal.tomador.cpf_cnpj || '')
     .up()
     .up()
     .up()
     .ele('RazaoSocial')
-    .txt(notaFiscal.tomador.razaoSocial || '')
+    .txt(notaFiscal.tomador.razao_social || '')
     .up()
     .ele('Endereco')
     .ele('Endereco')
@@ -252,7 +274,7 @@ export function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
     .txt(notaFiscal.tomador.bairro || '')
     .up()
     .ele('CodigoMunicipio')
-    .txt(notaFiscal.tomador.codigo_municipio?.toString() || '2304400')
+    .txt(notaFiscal.tomador.codigoIbge || 'Não informado')
     .up()
     .ele('Uf')
     .txt(notaFiscal.tomador.uf || '')
@@ -274,7 +296,7 @@ export function generateXmlNFSe(notaFiscal: NotaFiscalServico): string {
   xml
     .ele('OrgaoGerador')
     .ele('CodigoMunicipio')
-    .txt(notaFiscal.prestador.codigo_municipio?.toString() || '2307700')
+    .txt(notaFiscal.prestador.municipio.codigoIbge || '2307700')
     .up()
     .ele('Uf')
     .txt(notaFiscal.prestador.uf || 'CE')
