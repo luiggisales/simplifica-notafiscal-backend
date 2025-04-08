@@ -7,7 +7,6 @@ import { Type } from 'class-transformer';
 import {
   IsEnum,
   IsNotEmpty,
-  IsNumberString,
   IsOptional,
   IsString,
   Matches,
@@ -85,9 +84,9 @@ export class CreateContribuinteDto {
   @IsOptional()
   pis_pasep_nit?: string;
 
-  @IsNumberString({}, { message: 'O faturamento deve ser um número válido.' })
-  @IsOptional()
-  faturamento?: string;
+  // @IsNumberString({}, { message: 'O faturamento deve ser um número válido.' })
+  // @IsOptional()
+  // faturamento?: string;
 
   @IsEnum(TipoRecolhimento, {
     message:

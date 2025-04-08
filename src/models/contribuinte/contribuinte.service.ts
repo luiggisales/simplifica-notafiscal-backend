@@ -70,7 +70,7 @@ export class ContribuinteService {
         uf: createContribuinteDto.uf || '',
         inscricao_municipal: createContribuinteDto.inscricao_municipal || '',
         pis_pasep_nit: createContribuinteDto.pis_pasep_nit || '',
-        faturamento: createContribuinteDto.faturamento || '',
+        // faturamento: createContribuinteDto.faturamento || '',
         tipo_recolhimento:
           (createContribuinteDto.tipo_recolhimento as TipoRecolhimento) ||
           'AUTÔNOMO',
@@ -214,7 +214,7 @@ export class ContribuinteService {
         uf: updateContribuinteDto.uf,
         inscricao_municipal: updateContribuinteDto.inscricao_municipal,
         pis_pasep_nit: updateContribuinteDto.pis_pasep_nit,
-        faturamento: updateContribuinteDto.faturamento,
+        // faturamento: updateContribuinteDto.faturamento,
         tipo_recolhimento:
           updateContribuinteDto.tipo_recolhimento as TipoRecolhimento,
         regime_tributario:
