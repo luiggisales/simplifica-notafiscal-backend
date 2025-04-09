@@ -223,9 +223,7 @@ export class AuthService {
         id: user.id,
         email: user.email,
         role: user.role,
-        e_contribuinte: user.e_contribuinte,
-        contribuinteId: user.contribuinteId,
-        isContribuinteCadastroCompleto: user.isContribuinteCadastroCompleto,
+        contribuinte: user.contribuinte,
       };
     } catch (error) {
       throw new BadRequestException('Token inválido ou expirado');
