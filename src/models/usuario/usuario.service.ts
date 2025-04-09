@@ -59,6 +59,9 @@ export class UsuarioService {
       where: {
         id,
       },
+      include: {
+        contribuinte: true,
+      },
     });
 
     // Validar se o id que está sendo passado perternce ao meu usuario, se não for lançar uma exceção

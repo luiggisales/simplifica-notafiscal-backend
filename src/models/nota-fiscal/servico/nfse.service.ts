@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-return */
 import {
   BadRequestException,
   ForbiddenException,
@@ -8,6 +7,7 @@ import {
 import { AlertaFaturamento, Prisma, Role, Usuario } from '@prisma/client';
 import { EmailQueueService } from 'src/email-queue/email-queue.service';
 import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
+import { NotificacaoService } from 'src/notificacao/notificacao.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { LIMITES_REGIME_TRIBUTARIO } from '../data/limites-regime-tributario';
 import { NotaFiscalUtilsService } from '../nota-fiscal-utils.service';
@@ -24,6 +24,7 @@ export class NFSeService {
     private readonly prisma: PrismaService,
     private readonly notafiscalUtilsService: NotaFiscalUtilsService,
     private readonly emailQueueService: EmailQueueService,
+    private readonly notificacaoService: NotificacaoService,
   ) {}
 
   private verificarUsuarioContribuinte(usuario: Usuario) {
@@ -192,6 +193,13 @@ export class NFSeService {
             dataAlerta: new Date(),
           },
         });
+
+        // Enviar notificação em tempo real
+        await this.notificacaoService.criarNotificacao(
+          contribuinte.id,
+          'FATURAMENTO',
+          alertaFaturamento,
+        );
 
         // Busca o e-mail do contribuinte ou do usuário associado
         const email = contribuinte.Usuario?.email;
@@ -523,7 +531,7 @@ export class NFSeService {
   }
 
   async findAllNfseContribuinte(
-    id: number,
+    contribuinteId: number,
     query: FindAllNfseDto,
     usuario: Usuario,
   ) {
@@ -538,7 +546,7 @@ export class NFSeService {
       orderDirection = 'desc',
     } = query;
 
-    await this.verificarContribuinte(usuario, id);
+    await this.verificarContribuinte(usuario, contribuinteId);
 
     if (dataInicio && dataFim && new Date(dataInicio) > new Date(dataFim)) {
       throw new BadRequestException(
@@ -558,7 +566,7 @@ export class NFSeService {
       }
       where.contribuinteId = usuario.contribuinteId;
     } else {
-      where.contribuinteId = id;
+      where.contribuinteId = contribuinteId;
     }
 
     if (search) {
@@ -640,6 +648,43 @@ export class NFSeService {
       currentPage: page,
       pageSize,
     };
+  }
+
+  async findByChaveAcesso(
+    contribuinteId: number,
+    chaveAcesso: string,
+    usuario: Usuario,
+  ) {
+    await this.verificarContribuinte(usuario, contribuinteId);
+
+    // Validar chave de acesso
+    const notafiscal = await this.prisma.notaFiscal.findFirst({
+      where: {
+        chaveAcesso,
+        contribuinteId,
+      },
+      include: {
+        contribuinte: {
+          include: { municipio: true },
+        },
+        tomador: true,
+        servicos: {
+          include: {
+            impostos: true,
+            servicoPorMunicipio: true,
+          },
+        },
+        nfseDetalhes: true,
+      },
+    });
+
+    if (!notafiscal) {
+      throw new ForbiddenException(
+        'Você não tem permição para visualizar nota fiscal de terceiros',
+      );
+    }
+
+    return notafiscal;
   }
 
   async findAllNfseContribuinteHistorico(
@@ -911,7 +956,7 @@ export class NFSeService {
         orderBy: { dataAlerta: 'desc' },
       });
 
-    return notificacoesFaturamento as AlertaFaturamento[];
+    return notificacoesFaturamento;
   }
   // Método para obter o faturamento inicial (chamado ao carregar a tela no front-end)
   async getFaturamentoUltimos12Meses(contribuinteId: number, usuario: Usuario) {
@@ -934,6 +979,13 @@ export class NFSeService {
 
     if (faturamento > limiteRegime) {
       alertaFaturamento = `Atenção: O faturamento acumulado (R$ ${faturamento.toFixed(2)}) ultrapassou o limite do ${contribuinte.regime_tributario} (R$ ${limiteRegime.toFixed(2)}). Entre em contato com seu contador para avaliar a possibilidade de reenquadramento.`;
+
+      // Enviar notificação em tempo real
+      await this.notificacaoService.criarNotificacao(
+        contribuinteId,
+        'FATURAMENTO',
+        alertaFaturamento,
+      );
     }
 
     return {

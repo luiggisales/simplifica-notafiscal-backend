@@ -2,6 +2,7 @@ import { forwardRef, Module } from '@nestjs/common';
 import { AuthModule } from 'src/auth/auth.module';
 import { EmailQueueModule } from 'src/email-queue/email-queue.module';
 import { UsuarioModule } from 'src/models/usuario/usuario.module';
+import { NotificacaoModule } from 'src/notificacao/notificacao.module';
 import { NotaFiscalUtilsService } from '../nota-fiscal-utils.service';
 import { FaturamentoResetScheduler } from '../schedulers/faturamento-reset.scheduler';
 import { NFSeController } from './nfse.contoller';
@@ -12,6 +13,7 @@ import { NFSeService } from './nfse.service';
     forwardRef(() => AuthModule),
     forwardRef(() => UsuarioModule),
     EmailQueueModule,
+    NotificacaoModule,
   ],
   controllers: [NFSeController],
   providers: [NFSeService, NotaFiscalUtilsService, FaturamentoResetScheduler],

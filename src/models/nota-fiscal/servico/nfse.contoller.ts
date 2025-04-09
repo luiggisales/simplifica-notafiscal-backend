@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-return */
 import {
   Body,
   Controller,
@@ -51,14 +50,32 @@ export class NFSeController {
     return await this.nfseService.findAll(query, usuario);
   }
 
-  @Get('contribuinte/:id')
+  @Get('contribuinte/:contribuinteId')
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async findAllNfseContribuinte(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
     @Query() query: FindAllNfseDto,
     @UsuarioDecorator() usuario: Usuario,
   ) {
-    return await this.nfseService.findAllNfseContribuinte(id, query, usuario);
+    return await this.nfseService.findAllNfseContribuinte(
+      contribuinteId,
+      query,
+      usuario,
+    );
+  }
+
+  @Get('contribuinte/:contribuinteId/chave-acesso/:chaveAcesso')
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async findByChaveAcesso(
+    @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
+    @Param('chaveAcesso') chaveAcesso: string,
+    @UsuarioDecorator() usuario: Usuario,
+  ) {
+    return await this.nfseService.findByChaveAcesso(
+      contribuinteId,
+      chaveAcesso,
+      usuario,
+    );
   }
 
   @Get('contribuinte/:id/historico')

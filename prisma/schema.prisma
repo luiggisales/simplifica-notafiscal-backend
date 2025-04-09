@@ -84,6 +84,7 @@ model Contribuinte {
   ultimoResetFaturamento DateTime?
   AlertaFaturamento      AlertaFaturamento[]
   FaturamentoAnual       FaturamentoAnual[]
+  Notificacao            Notificacao[]
 }
 
 enum TipoRecolhimento {
@@ -295,4 +296,25 @@ model FaturamentoAnual {
   contribuinte Contribuinte @relation(fields: [contribuinteId], references: [id], onDelete: Cascade)
 
   @@index([contribuinteId, ano])
+}
+
+// Nova tabela para notificações
+model Notificacao {
+  id              Int             @id @default(autoincrement())
+  contribuinteId  Int
+  tipo            TipoNotificacao
+  mensagem        String
+  lida            Boolean         @default(false)
+  dataNotificacao DateTime        @default(now())
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  contribuinte    Contribuinte    @relation(fields: [contribuinteId], references: [id])
+}
+
+enum TipoNotificacao {
+  FATURAMENTO
+  VENCIMENTO_DAS
+  ANIVERSARIO
+  MENSALIDADE
+  GERAL
 }

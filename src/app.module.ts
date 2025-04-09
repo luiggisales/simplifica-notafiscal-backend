@@ -7,9 +7,11 @@ import { AuthModule } from './auth/auth.module';
 import { EmailQueueModule } from './email-queue/email-queue.module';
 import { ContribuinteModule } from './models/contribuinte/contribuinte.module';
 import { MunicipioModule } from './models/municipio/municipio.module';
+import { NotificacaoScheduler } from './models/nota-fiscal/schedulers/notificacao.scheduler';
 import { NFSeModule } from './models/nota-fiscal/servico/nfse.module';
 import { TomadorModule } from './models/tomador/tomador.module';
 import { UsuarioModule } from './models/usuario/usuario.module';
+import { NotificacaoModule } from './notificacao/notificacao.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PrismaService } from './prisma/prisma.service';
 
@@ -20,8 +22,6 @@ import { PrismaService } from './prisma/prisma.service';
       envFilePath: '.env',
     }),
     ScheduleModule.forRoot(),
-
-    // Models
     AuthModule,
     PrismaModule,
     UsuarioModule,
@@ -29,12 +29,11 @@ import { PrismaService } from './prisma/prisma.service';
     TomadorModule,
     MunicipioModule,
     NFSeModule,
-
-    // Queues
     EmailQueueModule,
+    NotificacaoModule,
   ],
   controllers: [AppController],
-  providers: [AppService, PrismaService],
+  providers: [AppService, PrismaService, NotificacaoScheduler],
   exports: [],
 })
 export class AppModule {}

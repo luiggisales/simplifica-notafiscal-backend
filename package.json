@@ -31,8 +31,10 @@
     "@nestjs/mapped-types": "*",
     "@nestjs/passport": "^11.0.5",
     "@nestjs/platform-express": "^11.0.1",
+    "@nestjs/platform-socket.io": "^11.0.14",
     "@nestjs/schedule": "^5.0.1",
     "@nestjs/swagger": "^11.1.0",
+    "@nestjs/websockets": "^11.0.14",
     "@prisma/client": "6.5.0",
     "@types/cookie-parser": "^1.4.8",
     "aws-sdk": "^2.1692.0",
@@ -49,6 +51,7 @@
     "puppeteer-core": "^24.4.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "socket.io": "^4.8.1",
     "xmlbuilder2": "^3.1.1"
   },
   "devDependencies": {
