@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Usuario } from '@prisma/client';
+import { Contribuinte } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { UsuarioService } from 'src/models/usuario/usuario.service';
 import { PrismaService } from 'src/prisma/prisma.service';
@@ -62,7 +62,7 @@ export class AuthService {
       email: usuario.email,
       role: usuario.role,
       e_contribuinte: usuario.e_contribuinte,
-      contribuinteId: Number(usuario.contribuinteId) || undefined,
+      contribuinte: usuario.contribuinte || null,
     };
 
     // Gera o refresh token com base no payload
@@ -223,6 +223,7 @@ export class AuthService {
         id: user.id,
         email: user.email,
         role: user.role,
+        e_contribuinte: user.e_contribuinte,
         contribuinte: user.contribuinte,
       };
     } catch (error) {
@@ -231,13 +232,19 @@ export class AuthService {
   }
 
   // Gerar o token JWT
-  async generateToken(usuario: Omit<Usuario, 'refresh_token' | 'senha'>) {
+  async generateToken(usuario: {
+    id: number;
+    email: string;
+    role: string;
+    e_contribuinte: boolean;
+    contribuinte: Contribuinte | null;
+  }) {
     const payload: JwtPayload = {
       id: usuario.id,
       email: usuario.email,
       role: usuario.role,
       e_contribuinte: usuario.e_contribuinte,
-      contribuinteId: Number(usuario.contribuinteId) || undefined,
+      contribuinte: usuario.contribuinte || null,
     };
 
     return await this.jwtService.signAsync(payload);
@@ -315,8 +322,7 @@ export class AuthService {
         email: payload.email,
         role: payload.role,
         e_contribuinte: payload.e_contribuinte,
-        contribuinteId: payload.contribuinteId,
-        isContribuinteCadastroCompleto: payload.isContribuinteCadastroCompleto,
+        contribuinte: payload.contribuinte,
       });
 
       // Gera um novo refresh token
