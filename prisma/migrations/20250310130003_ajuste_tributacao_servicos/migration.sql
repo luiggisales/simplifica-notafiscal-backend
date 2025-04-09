@@ -12,5 +12,3 @@ DROP INDEX "NotaFiscal_numero_serie_contribuinteId_key";
 ALTER TABLE "NotaFiscal" DROP COLUMN "aliquota",
 DROP COLUMN "codigoTributacaoMunicipio";
 
--- AlterTable
-ALTER TABLE "Servico" ADD COLUMN     "discriminacao" TEXT;

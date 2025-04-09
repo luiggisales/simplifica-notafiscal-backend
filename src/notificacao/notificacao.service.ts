@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-return */
 import { Injectable } from '@nestjs/common';
 import { TipoNotificacao } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';

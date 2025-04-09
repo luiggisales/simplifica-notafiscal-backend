@@ -13,6 +13,7 @@ import { EmailQueueService } from 'src/email-queue/email-queue.service';
 import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
 import { NotificacaoService } from 'src/notificacao/notificacao.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { UsuarioWithContribuinte } from 'src/types/usuario-with-contribuinte';
 import { LIMITES_REGIME_TRIBUTARIO } from '../data/limites-regime-tributario';
 import { NotaFiscalUtilsService } from '../nota-fiscal-utils.service';
 import { CreateNotaFiscalServicoDto } from './dto/servico/create-nfs-e.dto';
@@ -34,49 +35,49 @@ export class NFSeService {
     @InjectRedis() private readonly redis: Redis,
   ) {}
 
-  private verificarUsuarioContribuinte(usuario: Usuario) {
+  private verificarUsuarioContribuinte(usuario: UsuarioWithContribuinte) {
     if (usuario.role !== Role.CONTRIBUINTE) {
       throw new BadRequestException('Apenas contribuintes podem emitir NFSe.');
     }
 
-    if (!usuario.e_contribuinte || !usuario.contribuinteId) {
+    if (!usuario.contribuinteId || !usuario.isContribuinteCadastroCompleto) {
       throw new BadRequestException(
         'Para emitir NFSe, o contribuinte precisa estar cadastrado.',
+      );
+    }
+
+    // Verificação adicional: garantir que o contribuinte existe
+    if (!usuario.contribuinte) {
+      throw new BadRequestException(
+        'Usuário não possui um contribuinte associado.',
       );
     }
   }
 
   private async verificarContribuinte(
-    usuario: Usuario,
+    usuario: UsuarioWithContribuinte,
     contribuinteId: number,
   ) {
-    if (
-      usuario.role === Role.CONTRIBUINTE &&
-      usuario.contribuinteId !== contribuinteId
-    ) {
-      throw new BadRequestException(
-        'Você não pode manipular notas fiscais de outros contribuintes.',
-      );
-    }
-
     const contribuinte = await this.prisma.contribuinte.findUnique({
       where: { id: contribuinteId },
-      include: { CnaesSecundarios: true, Usuario: true, municipio: true },
+      include: { municipio: true, Usuario: true },
     });
 
     if (!contribuinte) {
       throw new NotFoundException('Contribuinte não encontrado.');
     }
 
-    if (contribuinte.status !== 'ATIVO') {
+    // Verifica se o contribuinte pertence ao usuário autenticado
+    if (contribuinte?.Usuario?.id !== usuario.id) {
       throw new BadRequestException(
-        'Contribuinte inativo, não pode emitir NFS-e.',
+        'Contribuinte não pertence ao usuário autenticado.',
       );
     }
 
-    if (!contribuinte.codigo_municipio) {
+    // Verifica se o contribuinte autenticado é o mesmo do usuário
+    if (usuario.contribuinte && usuario.contribuinte.id !== contribuinte.id) {
       throw new BadRequestException(
-        'Contribuinte não está associado a um município.',
+        'Contribuinte não corresponde ao usuário autenticado.',
       );
     }
 
@@ -84,7 +85,7 @@ export class NFSeService {
   }
 
   async create(
-    usuario: Usuario,
+    usuario: UsuarioWithContribuinte,
     createNotaFiscalServicoDto: CreateNotaFiscalServicoDto,
   ) {
     return await this.prisma.$transaction(async (prisma) => {
@@ -134,7 +135,6 @@ export class NFSeService {
             );
           }
 
-          // Busca a descrição oficial em ServicoNacional
           const servicoNacional = await prisma.servicoNacional.findUnique({
             where: { codigo: servico.codigo },
           });
@@ -150,12 +150,11 @@ export class NFSeService {
             aliquota: servicoPorMunicipio.aliquota,
             servicoPorMunicipioId: servicoPorMunicipio.id,
             descricao:
-              servicoNacional?.descricao || servicoPorMunicipio.descricao, // Priorizamos ServicoNacional
+              servicoNacional?.descricao || servicoPorMunicipio.descricao,
           };
         }),
       );
 
-      // Ajusta os serviços com valores padrão
       const servicosAjustados = servicosComAliquota.map((servico) => {
         if (servico.valor <= 0) {
           throw new BadRequestException(
@@ -180,7 +179,10 @@ export class NFSeService {
       }
 
       // Recalcula o faturamento dos últimos 12 meses antes de adicionar a nova nota
-      const faturamentoAtual = await this.resetFaturamento(contribuinte.id);
+      const faturamentoAtual = await this.resetFaturamento(
+        contribuinte.id,
+        false,
+      );
       const novoFaturamento = faturamentoAtual + valorTotal;
 
       // Verifica o limite do regime tributário
@@ -191,7 +193,6 @@ export class NFSeService {
       if (novoFaturamento > limiteRegime) {
         alertaFaturamento = `Atenção: O faturamento acumulado (R$ ${novoFaturamento.toFixed(2)}) ultrapassou o limite do ${contribuinte.regime_tributario} (R$ ${limiteRegime.toFixed(2)}). Entre em contato com seu contador para avaliar a possibilidade de reenquadramento.`;
 
-        // Salva o alerta na tabela AlertaFaturamento
         await prisma.alertaFaturamento.create({
           data: {
             contribuinteId: contribuinte.id,
@@ -201,14 +202,12 @@ export class NFSeService {
           },
         });
 
-        // Enviar notificação em tempo real
         await this.notificacaoService.criarNotificacao(
           contribuinte.id,
           'FATURAMENTO',
           alertaFaturamento,
         );
 
-        // Busca o e-mail do contribuinte ou do usuário associado
         const email = contribuinte.Usuario?.email;
         if (email) {
           await this.emailQueueService.addEmailJob({
@@ -358,7 +357,7 @@ export class NFSeService {
             regime_tributario: contribuinte.regime_tributario,
             status: contribuinte.status,
             cnae: contribuinte.cnae,
-            usuario: contribuinte.Usuario ?? ({} as Usuario),
+            usuario: contribuinte.Usuario ?? ({} as any),
             ultimoResetFaturamento: contribuinte.ultimoResetFaturamento,
           },
           tomador: {
@@ -408,6 +407,75 @@ export class NFSeService {
         where: { id: contribuinte.id },
         data: { faturamento: novoFaturamento.toString() },
       });
+
+      // Atualiza o faturamento anual para incluir o valor da nova nota
+      const currentYear = new Date().getFullYear();
+      const faturamentoAnual = await prisma.faturamentoAnual.findFirst({
+        where: {
+          contribuinteId: contribuinte.id,
+          ano: currentYear,
+        },
+      });
+
+      let novoFaturamentoAnual: number;
+      if (faturamentoAnual) {
+        const faturamentoAnualAtual = Number(faturamentoAnual.faturamento) || 0;
+        novoFaturamentoAnual = faturamentoAnualAtual + valorTotal;
+
+        await prisma.faturamentoAnual.update({
+          where: { id: faturamentoAnual.id },
+          data: { faturamento: novoFaturamentoAnual.toString() },
+        });
+
+        // Invalidar o cache do ano atual
+        const cacheKeyAtual = `faturamento-anual:${contribuinte.id}:${currentYear}`;
+        await this.redis.del(cacheKeyAtual);
+      } else {
+        // Se por algum motivo o registro não existir, cria um novo
+        novoFaturamentoAnual = valorTotal;
+        await prisma.faturamentoAnual.create({
+          data: {
+            contribuinteId: contribuinte.id,
+            ano: currentYear,
+            faturamento: valorTotal.toString(),
+          },
+        });
+      }
+
+      // Registra a alteração no histórico de faturamento
+      await this.registrarAlteracaoFaturamento(
+        contribuinte.id,
+        'ADICAO',
+        valorTotal,
+        faturamentoAtual.toString(),
+        novoFaturamento.toString(),
+        `Emissão da nota fiscal de serviço com chave de acesso ${chaveAcesso}`,
+      );
+
+      // Envia o e-mail de notificação de emissão
+      const email = usuario.email;
+      if (email) {
+        await this.emailQueueService.addEmailJob({
+          to: email,
+          subject: `Nota Fiscal Emitida - Chave de Acesso ${chaveAcesso}`,
+          template: './nota-emitida',
+          context: {
+            nome: contribuinte.nome,
+            chaveAcesso,
+            valorNota: valorTotal.toFixed(2),
+            novoFaturamento: novoFaturamento.toFixed(2),
+            dataEmissao: notaFiscal.dataEmissao.toISOString().split('T')[0],
+            tomadorNome: tomador.nome,
+          },
+        });
+      }
+
+      // Cria uma notificação no sistema
+      await this.notificacaoService.criarNotificacao(
+        contribuinte.id,
+        'NOTA_EMITIDA',
+        `Nota fiscal de serviço emitida com sucesso. Chave de acesso: ${chaveAcesso}. Novo faturamento acumulado: R$ ${novoFaturamento.toFixed(2)}.`,
+      );
 
       return {
         message: 'Nota Fiscal de Serviço criada com sucesso.',
@@ -539,7 +607,7 @@ export class NFSeService {
   async findAllNfseContribuinte(
     contribuinteId: number,
     query: FindAllNfseDto,
-    usuario: Usuario,
+    usuario: UsuarioWithContribuinte,
   ) {
     const {
       page,
@@ -658,7 +726,7 @@ export class NFSeService {
   async findByChaveAcesso(
     contribuinteId: number,
     chaveAcesso: string,
-    usuario: Usuario,
+    usuario: UsuarioWithContribuinte,
   ) {
     await this.verificarContribuinte(usuario, contribuinteId);
 
@@ -746,7 +814,7 @@ export class NFSeService {
   async getNfseResumo(
     contribuinteId: number,
     query: { month?: number; year?: number },
-    usuario: Usuario,
+    usuario: UsuarioWithContribuinte,
   ) {
     await this.verificarContribuinte(usuario, contribuinteId);
 
@@ -846,53 +914,155 @@ export class NFSeService {
   async cancelNFSe(
     contribuinteId: number,
     chaveAcesso: string,
-    usuario: Usuario,
+    usuario: UsuarioWithContribuinte,
   ) {
-    await this.verificarContribuinte(usuario, contribuinteId);
+    return await this.prisma.$transaction(async (prisma) => {
+      await this.verificarContribuinte(usuario, contribuinteId);
 
-    if (
-      usuario.role === 'CONTRIBUINTE' &&
-      usuario.contribuinteId !== contribuinteId
-    ) {
-      throw new ForbiddenException(
-        'Você não tem permissão para acessar este contribuinte',
+      if (
+        usuario.role === 'CONTRIBUINTE' &&
+        usuario.contribuinteId !== contribuinteId
+      ) {
+        throw new ForbiddenException(
+          'Você não tem permissão para acessar este contribuinte',
+        );
+      }
+
+      const notafiscal = await prisma.notaFiscal.findFirst({
+        where: {
+          chaveAcesso,
+          contribuinteId,
+        },
+        include: {
+          contribuinte: { include: { municipio: true } },
+          tomador: true,
+        },
+      });
+
+      if (!notafiscal) {
+        throw new NotFoundException('NFS-e não encontrada');
+      }
+
+      if (notafiscal.status !== 'EMITIDA') {
+        throw new BadRequestException(
+          'Apenas notas emitidas podem ser canceladas',
+        );
+      }
+
+      // Obtém o valor da nota a ser subtraído
+      const valorNota = Number(notafiscal.valorTotal) || 0;
+      if (valorNota <= 0) {
+        throw new BadRequestException(
+          'O valor da nota é inválido para cancelamento',
+        );
+      }
+
+      // Obtém o ano da emissão da nota
+      const anoNota = new Date(notafiscal.dataEmissao).getFullYear();
+
+      // Busca o faturamento atual do contribuinte
+      const contribuinte = await prisma.contribuinte.findUnique({
+        where: { id: contribuinteId },
+      });
+
+      if (!contribuinte) {
+        throw new NotFoundException('Contribuinte não encontrado');
+      }
+
+      const faturamentoAtualContribuinte =
+        Number(contribuinte.faturamento) || 0;
+      const novoFaturamentoContribuinte = Math.max(
+        faturamentoAtualContribuinte - valorNota,
+        0,
+      ); // Garante que o faturamento não fique negativo
+
+      // Busca o faturamento anual para o ano da nota
+      const faturamentoAnual = await prisma.faturamentoAnual.findFirst({
+        where: {
+          contribuinteId,
+          ano: anoNota,
+        },
+      });
+
+      if (!faturamentoAnual) {
+        throw new BadRequestException(
+          `Registro de faturamento anual para o ano ${anoNota} não encontrado`,
+        );
+      }
+
+      const faturamentoAtualAnual = Number(faturamentoAnual.faturamento) || 0;
+      const novoFaturamentoAnual = Math.max(
+        faturamentoAtualAnual - valorNota,
+        0,
+      ); // Garante que o faturamento anual não fique negativo
+
+      // Atualiza a nota fiscal para o status CANCELADA
+      const updatedNotaFiscal = await prisma.notaFiscal.update({
+        where: { id: notafiscal.id },
+        data: {
+          status: 'CANCELADA',
+          updatedAt: new Date(),
+        },
+        include: {
+          contribuinte: { include: { municipio: true } },
+          tomador: true,
+        },
+      });
+
+      // Atualiza o faturamento do contribuinte
+      await prisma.contribuinte.update({
+        where: { id: contribuinteId },
+        data: {
+          faturamento: novoFaturamentoContribuinte.toString(),
+        },
+      });
+
+      // Atualiza o faturamento anual
+      await prisma.faturamentoAnual.update({
+        where: { id: faturamentoAnual.id },
+        data: {
+          faturamento: novoFaturamentoAnual.toString(),
+        },
+      });
+
+      // Registra a alteração no histórico de faturamento
+      await this.registrarAlteracaoFaturamento(
+        contribuinte.id,
+        'CANCELAMENTO',
+        valorNota,
+        faturamentoAtualContribuinte.toString(),
+        novoFaturamentoContribuinte.toString(),
+        `Cancelamento da nota fiscal com chave de acesso ${chaveAcesso}`,
       );
-    }
 
-    const notafiscal = await this.prisma.notaFiscal.findFirst({
-      where: {
-        chaveAcesso,
-        contribuinteId,
-      },
-      include: {
-        contribuinte: { include: { municipio: true } },
-        tomador: true, // Removemos a inclusão de municipio
-      },
+      // Envia o e-mail de notificação
+      const email = usuario.email;
+      if (email) {
+        await this.emailQueueService.addEmailJob({
+          to: email,
+          subject: `Nota Fiscal Cancelada - Chave de Acesso ${chaveAcesso}`,
+          template: './nota-cancelada',
+          context: {
+            nome: contribuinte.nome,
+            chaveAcesso,
+            valorNota: valorNota.toFixed(2),
+            novoFaturamento: novoFaturamentoContribuinte.toFixed(2),
+          },
+        });
+
+        await this.notificacaoService.criarNotificacao(
+          contribuinteId,
+          'NOTA_CANCELADA',
+          `Nota fiscal com chave de acesso ${chaveAcesso} foi cancelada. Novo faturamento: R$ ${novoFaturamentoContribuinte.toFixed(2)}.`,
+        );
+      }
+
+      // Invalidar o cache do ano da nota
+      const cacheKey = `faturamento-anual:${contribuinteId}:${anoNota}`;
+      await this.redis.del(cacheKey);
+
+      return { data: updatedNotaFiscal };
     });
-
-    if (!notafiscal) {
-      throw new NotFoundException('NFS-e não encontrada');
-    }
-
-    if (notafiscal.status !== 'EMITIDA') {
-      throw new BadRequestException(
-        'Apenas notas emitidas podem ser canceladas',
-      );
-    }
-
-    const updatedNotaFiscal = await this.prisma.notaFiscal.update({
-      where: { id: notafiscal.id },
-      data: {
-        status: 'CANCELADA',
-        updatedAt: new Date(),
-      },
-      include: {
-        contribuinte: { include: { municipio: true } },
-        tomador: true, // Removemos a inclusão de municipio
-      },
-    });
-
-    return { data: updatedNotaFiscal };
   }
 
   async findOne(id: number) {
@@ -954,7 +1124,7 @@ export class NFSeService {
 
   async getAlertasFaturamento(
     contribuinteId: number,
-    usuario: Usuario,
+    usuario: UsuarioWithContribuinte,
     page: number = 1,
     limit: number = 10,
   ): Promise<{ alertas: AlertaFaturamento[]; total: number }> {
@@ -1002,7 +1172,10 @@ export class NFSeService {
     return result;
   }
 
-  async marcarAlertaFaturamentoLido(alertaId: number, usuario: Usuario) {
+  async marcarAlertaFaturamentoLido(
+    alertaId: number,
+    usuario: UsuarioWithContribuinte,
+  ) {
     const alerta = await this.prisma.alertaFaturamento.findUnique({
       where: { id: alertaId },
     });
@@ -1039,7 +1212,10 @@ export class NFSeService {
     return { message: 'Alerta marcado como lido com sucesso.' };
   }
   // Método para obter o faturamento inicial (chamado ao carregar a tela no front-end)
-  async getFaturamentoUltimos12Meses(contribuinteId: number, usuario: Usuario) {
+  async getFaturamentoUltimos12Meses(
+    contribuinteId: number,
+    usuario: UsuarioWithContribuinte,
+  ) {
     await this.verificarContribuinte(usuario, contribuinteId);
 
     // Recalcula o faturamento dos últimos 12 meses e atualiza a coluna faturamento
@@ -1076,7 +1252,7 @@ export class NFSeService {
 
   async getFaturamentoAnual(
     contribuinteId: number,
-    usuario: Usuario,
+    usuario: UsuarioWithContribuinte,
     ano: number,
   ) {
     await this.verificarContribuinte(usuario, contribuinteId);
@@ -1157,7 +1333,10 @@ export class NFSeService {
     return response;
   }
 
-  async resetFaturamento(contribuinteId: number) {
+  async resetFaturamento(
+    contribuinteId: number,
+    registrarHistorico: boolean = true,
+  ): Promise<number> {
     const contribuinte = await this.prisma.contribuinte.findUnique({
       where: { id: contribuinteId },
     });
@@ -1171,64 +1350,236 @@ export class NFSeService {
     const dataInicio = new Date();
     dataInicio.setFullYear(dataInicio.getFullYear() - 1);
 
-    const ultimoReset = contribuinte.ultimoResetFaturamento;
-    let faturamentoAtual = parseFloat(contribuinte.faturamento || '0');
+    // Busca todas as notas fiscais dos últimos 12 meses
+    const notasFiscais = await this.prisma.notaFiscal.findMany({
+      where: {
+        contribuinteId,
+        dataEmissao: {
+          gte: dataInicio,
+        },
+        status: 'EMITIDA', // Considera apenas notas emitidas
+      },
+    });
 
-    if (!ultimoReset || ultimoReset < dataInicio) {
-      const notasFiscais = await this.prisma.notaFiscal.findMany({
-        where: {
+    // Calcula o faturamento acumulado dos últimos 12 meses
+    const faturamentoAcumulado = notasFiscais.reduce((total, nota) => {
+      const valor = Number(nota.valorTotal) || 0; // Garante que o valor seja um número válido
+      return total + valor;
+    }, 0);
+
+    // Calcula o faturamento do ano atual (notas emitidas em 2025)
+    const notasAnoAtual = notasFiscais.filter(
+      (nota) => new Date(nota.dataEmissao).getFullYear() === anoAtual,
+    );
+    const faturamentoAnoAtual = notasAnoAtual.reduce((total, nota) => {
+      const valor = Number(nota.valorTotal) || 0;
+      return total + valor;
+    }, 0);
+
+    // Verifica se existe um registro na tabela faturamentoAnual para o ano atual
+    let faturamentoAnual = await this.prisma.faturamentoAnual.findFirst({
+      where: {
+        contribuinteId,
+        ano: anoAtual,
+      },
+    });
+
+    // Se não existir, cria um novo registro
+    if (!faturamentoAnual) {
+      faturamentoAnual = await this.prisma.faturamentoAnual.create({
+        data: {
           contribuinteId,
-          dataEmissao: {
-            gte: dataInicio,
-          },
+          ano: anoAtual,
+          faturamento: faturamentoAnoAtual.toString(),
         },
       });
+    } else {
+      // Se existir, atualiza o faturamento do ano atual
+      await this.prisma.faturamentoAnual.update({
+        where: { id: faturamentoAnual.id },
+        data: { faturamento: faturamentoAnoAtual.toString() },
+      });
+    }
 
-      faturamentoAtual = notasFiscais.reduce(
-        (total, nota) => total + parseFloat(nota.valorTotal.toString()),
-        0,
-      );
+    // Verifica se é necessário criar um registro para o ano anterior
+    const ultimoReset = contribuinte.ultimoResetFaturamento;
+    const faturamentoAnterior =
+      parseFloat(contribuinte.faturamento || '0') || 0;
 
+    if (faturamentoAnterior > 0 && (!ultimoReset || ultimoReset < dataInicio)) {
       const anoAnterior = anoAtual - 1;
-      const faturamentoAnterior = parseFloat(contribuinte.faturamento || '0');
+      const faturamentoAnualAnterior =
+        await this.prisma.faturamentoAnual.findFirst({
+          where: {
+            contribuinteId,
+            ano: anoAnterior,
+          },
+        });
 
-      if (faturamentoAnterior > 0) {
-        const faturamentoAnualExistente =
-          await this.prisma.faturamentoAnual.findFirst({
-            where: {
-              contribuinteId,
-              ano: anoAnterior,
-            },
-          });
-
-        if (!faturamentoAnualExistente) {
-          await this.prisma.faturamentoAnual.create({
-            data: {
-              contribuinteId,
-              ano: anoAnterior,
-              faturamento: faturamentoAnterior.toString(),
-            },
-          });
-        }
+      if (!faturamentoAnualAnterior) {
+        await this.prisma.faturamentoAnual.create({
+          data: {
+            contribuinteId,
+            ano: anoAnterior,
+            faturamento: faturamentoAnterior.toString(),
+          },
+        });
 
         // Invalidar o cache do ano anterior
         const cacheKey = `faturamento-anual:${contribuinteId}:${anoAnterior}`;
         await this.redis.del(cacheKey);
       }
+    }
 
-      await this.prisma.contribuinte.update({
-        where: { id: contribuinteId },
+    // Registra a alteração no histórico, se necessário
+    if (registrarHistorico && faturamentoAnterior !== faturamentoAcumulado) {
+      const tipo =
+        faturamentoAcumulado > faturamentoAnterior ? 'ADICAO' : 'SUBTRACAO';
+      const valorAlteracao = Math.abs(
+        faturamentoAcumulado - faturamentoAnterior,
+      );
+
+      await this.prisma.faturamentoHistorico.create({
         data: {
-          faturamento: faturamentoAtual.toString(),
-          ultimoResetFaturamento: new Date(),
+          contribuinteId,
+          tipo,
+          valor: valorAlteracao,
+          faturamentoAnterior: faturamentoAnterior.toString(),
+          faturamentoNovo: faturamentoAcumulado.toString(),
+          descricao: `Recálculo do faturamento acumulado dos últimos 12 meses`,
+          dataAlteracao: new Date(),
         },
+      });
+    }
+
+    // Atualiza o contribuinte com o novo faturamento acumulado e a data do último reset
+    await this.prisma.contribuinte.update({
+      where: { id: contribuinteId },
+      data: {
+        faturamento: faturamentoAcumulado.toString(),
+        ultimoResetFaturamento: new Date(),
+      },
+    });
+
+    // Invalidar o cache do ano atual
+    const cacheKeyAtual = `faturamento-anual:${contribuinteId}:${anoAtual}`;
+    await this.redis.del(cacheKeyAtual);
+
+    return faturamentoAcumulado;
+  }
+
+  async registrarAlteracaoFaturamento(
+    contribuinteId: number,
+    tipo: string,
+    valor: number,
+    faturamentoAnterior: string,
+    faturamentoNovo: string,
+    descricao: string,
+  ) {
+    await this.prisma.faturamentoHistorico.create({
+      data: {
+        contribuinteId,
+        tipo,
+        valor,
+        faturamentoAnterior,
+        faturamentoNovo,
+        descricao,
+        dataAlteracao: new Date(),
+      },
+    });
+  }
+
+  async updateFaturamentoAnual(contribuinteId: number, valorAdicional: number) {
+    const currentYear = new Date().getFullYear();
+    const faturamentoAnual = await this.prisma.faturamentoAnual.findFirst({
+      where: {
+        contribuinteId,
+        ano: currentYear,
+      },
+    });
+
+    if (faturamentoAnual) {
+      const faturamentoAnualAtual = Number(faturamentoAnual.faturamento) || 0;
+      const novoFaturamentoAnual = faturamentoAnualAtual + valorAdicional;
+
+      await this.prisma.faturamentoAnual.update({
+        where: { id: faturamentoAnual.id },
+        data: { faturamento: novoFaturamentoAnual.toString() },
       });
 
       // Invalidar o cache do ano atual
-      const cacheKeyAtual = `faturamento-anual:${contribuinteId}:${anoAtual}`;
-      await this.redis.del(cacheKeyAtual);
+      const cacheKey = `faturamento-anual:${contribuinteId}:${currentYear}`;
+      await this.redis.del(cacheKey);
+    } else {
+      await this.prisma.faturamentoAnual.create({
+        data: {
+          contribuinteId,
+          ano: currentYear,
+          faturamento: valorAdicional.toString(),
+        },
+      });
     }
+  }
 
-    return faturamentoAtual;
+  // Para administradores ajustarem o faturamento manualmente de contribuintes.
+  async updateFaturamentoManual(
+    contribuinteId: number,
+    novoFaturamento: number,
+  ) {
+    return await this.prisma.$transaction(async (prisma) => {
+      const contribuinte = await prisma.contribuinte.findUnique({
+        where: { id: contribuinteId },
+      });
+
+      if (!contribuinte) {
+        throw new NotFoundException('Contribuinte não encontrado.');
+      }
+
+      const faturamentoAnterior = Number(contribuinte.faturamento) || 0;
+      const valorAlteracao = Math.abs(novoFaturamento - faturamentoAnterior);
+      const tipo =
+        novoFaturamento > faturamentoAnterior ? 'ADICAO' : 'SUBTRACAO';
+
+      // Atualiza o faturamento do contribuinte
+      await prisma.contribuinte.update({
+        where: { id: contribuinteId },
+        data: { faturamento: novoFaturamento.toString() },
+      });
+
+      // Atualiza o faturamento anual
+      const currentYear = new Date().getFullYear();
+      const faturamentoAnual = await prisma.faturamentoAnual.findFirst({
+        where: {
+          contribuinteId,
+          ano: currentYear,
+        },
+      });
+
+      if (faturamentoAnual) {
+        await prisma.faturamentoAnual.update({
+          where: { id: faturamentoAnual.id },
+          data: { faturamento: novoFaturamento.toString() },
+        });
+
+        // Invalidar o cache do ano atual
+        const cacheKey = `faturamento-anual:${contribuinteId}:${currentYear}`;
+        await this.redis.del(cacheKey);
+      }
+
+      // Registra a alteração no histórico
+      await prisma.faturamentoHistorico.create({
+        data: {
+          contribuinteId,
+          tipo,
+          valor: valorAlteracao,
+          faturamentoAnterior: faturamentoAnterior.toString(),
+          faturamentoNovo: novoFaturamento.toString(),
+          descricao: `Ajuste manual do faturamento pelo administrador`,
+          dataAlteracao: new Date(),
+        },
+      });
+
+      return { message: 'Faturamento atualizado com sucesso.' };
+    });
   }
 }

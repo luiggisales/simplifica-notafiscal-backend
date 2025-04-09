@@ -13,10 +13,11 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { AlertaFaturamento, Role, Usuario } from '@prisma/client';
+import { AlertaFaturamento, Role } from '@prisma/client';
 import { RoleDecorator } from 'src/auth/decorators/role.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt.guard';
 import { RolesGuard } from 'src/auth/guards/role.guard';
+import { UsuarioWithContribuinte } from 'src/types/usuario-with-contribuinte';
 import { UsuarioDecorator } from '../decorator/usuario.decorator';
 import { NotaFiscalUtilsService } from '../nota-fiscal-utils.service';
 import { CreateNotaFiscalServicoDto } from './dto/servico/create-nfs-e.dto';
@@ -36,7 +37,7 @@ export class NFSeController {
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   @HttpCode(HttpStatus.CREATED)
   async createNFSe(
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
     @Body() createNotaFiscalServicoDto: CreateNotaFiscalServicoDto,
   ) {
     return await this.nfseService.create(usuario, createNotaFiscalServicoDto);
@@ -46,7 +47,7 @@ export class NFSeController {
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async findAllNFSe(
     @Query() query: FindAllNfseDto,
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
   ) {
     return await this.nfseService.findAll(query, usuario);
   }
@@ -56,7 +57,7 @@ export class NFSeController {
   async findAllNfseContribuinte(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
     @Query() query: FindAllNfseDto,
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
   ) {
     return await this.nfseService.findAllNfseContribuinte(
       contribuinteId,
@@ -70,7 +71,7 @@ export class NFSeController {
   async findByChaveAcesso(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
     @Param('chaveAcesso') chaveAcesso: string,
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
   ) {
     return await this.nfseService.findByChaveAcesso(
       contribuinteId,
@@ -84,7 +85,7 @@ export class NFSeController {
   async findAllNfseContribuinteHistorico(
     @Param('id', ParseIntPipe) id: number,
     @Query() query: FindAllNfseHistoricoDto,
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
   ) {
     return await this.nfseService.findAllNfseContribuinteHistorico(
       id,
@@ -98,7 +99,7 @@ export class NFSeController {
   async cancelNFSe(
     @Param('id', ParseIntPipe) id: number,
     @Param('chaveAcesso') chaveAcesso: string,
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
   ) {
     return await this.nfseService.cancelNFSe(id, chaveAcesso, usuario);
   }
@@ -107,7 +108,7 @@ export class NFSeController {
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getNfseResumo(
     @Param('id', ParseIntPipe) id: number,
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
     @Query('month', new ParseIntPipe({ optional: true })) month?: number,
     @Query('year', new ParseIntPipe({ optional: true })) year?: number,
   ) {
@@ -117,7 +118,7 @@ export class NFSeController {
   @Get('servicos-permitidos')
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getServicosPermitidos(
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
     @Query('search') search?: string,
   ) {
     return await this.notaFiscalUtilsService.getServicosPermitidos(
@@ -182,7 +183,7 @@ export class NFSeController {
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
     @Query('page', new ParseIntPipe({ optional: true })) page: number = 1,
     @Query('limit', new ParseIntPipe({ optional: true })) limit: number = 10,
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
   ): Promise<{ alertas: AlertaFaturamento[]; total: number }> {
     return await this.nfseService.getAlertasFaturamento(
       contribuinteId,
@@ -196,7 +197,7 @@ export class NFSeController {
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async marcarAlertaFaturamentoLido(
     @Param('alertaId', ParseIntPipe) alertaId: number,
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
   ) {
     return await this.nfseService.marcarAlertaFaturamentoLido(
       alertaId,
@@ -208,7 +209,7 @@ export class NFSeController {
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getFaturamento(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
   ) {
     return this.nfseService.getFaturamentoUltimos12Meses(
       contribuinteId,
@@ -220,7 +221,7 @@ export class NFSeController {
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getFaturamentoAnual(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
-    @UsuarioDecorator() usuario: Usuario,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
     @Query('ano', new ParseIntPipe({ optional: true })) ano?: number,
   ) {
     const anoConsulta = ano || new Date().getFullYear();

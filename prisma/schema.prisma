@@ -54,16 +54,16 @@ model Municipio {
 
 // Modelo de Contribuinte (mantido como está)
 model Contribuinte {
-  id                     Int                 @id @default(autoincrement())
+  id                     Int                    @id @default(autoincrement())
   nome                   String
-  razao_social           String              @unique
-  cnpj_cpf               String              @unique
+  razao_social           String                 @unique
+  cnpj_cpf               String                 @unique
   logradouro             String?
   numero_casa            String?
   complemento            String?
   bairro                 String?
-  codigo_municipio       Int                 @map("codigo_municipio") // Tornar obrigatório
-  municipio              Municipio           @relation(fields: [codigo_municipio], references: [id])
+  codigo_municipio       Int                    @map("codigo_municipio") // Tornar obrigatório
+  municipio              Municipio              @relation(fields: [codigo_municipio], references: [id])
   cep                    String?
   telefone_comercial     String?
   telefone_celular       String?
@@ -71,20 +71,21 @@ model Contribuinte {
   inscricao_municipal    String?
   pis_pasep_nit          String?
   faturamento            String?
-  tipo_recolhimento      TipoRecolhimento    @default(AUTÔNOMO)
-  regime_tributario      RegimeTributario    @default(SIMPLES_NACIONAL)
-  status                 StatusContribuinte  @default(ATIVO)
+  tipo_recolhimento      TipoRecolhimento       @default(AUTÔNOMO)
+  regime_tributario      RegimeTributario       @default(SIMPLES_NACIONAL)
+  status                 StatusContribuinte     @default(ATIVO)
   cnae                   String?
-  Usuario                Usuario?            @relation()
+  Usuario                Usuario?               @relation()
   NotaFiscal             NotaFiscal[]
   CnaesSecundarios       CnaesSecundarios[]
   Tomador                Tomador[]
-  createdAt              DateTime            @default(now())
-  updatedAt              DateTime            @updatedAt
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
   ultimoResetFaturamento DateTime?
   AlertaFaturamento      AlertaFaturamento[]
   FaturamentoAnual       FaturamentoAnual[]
   Notificacao            Notificacao[]
+  FaturamentoHistorico   FaturamentoHistorico[]
 }
 
 enum TipoRecolhimento {
@@ -306,5 +307,22 @@ enum TipoNotificacao {
   VENCIMENTO_DAS
   ANIVERSARIO
   MENSALIDADE
+  NOTA_EMITIDA
+  NOTA_CANCELADA
   GERAL
+}
+
+model FaturamentoHistorico {
+  id                  Int      @id @default(autoincrement())
+  contribuinteId      Int
+  tipo                String // Ex.: "ADICAO", "CANCELAMENTO"
+  valor               Float // Valor que foi adicionado ou subtraído
+  faturamentoAnterior String // Faturamento antes da alteração
+  faturamentoNovo     String // Faturamento após a alteração
+  descricao           String // Descrição da alteração (ex.: "Cancelamento da nota fiscal com chave de acesso...")
+  dataAlteracao       DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  contribuinte Contribuinte @relation(fields: [contribuinteId], references: [id])
 }
