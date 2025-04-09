@@ -119,31 +119,30 @@ model CnaesSecundarios {
 
 // Modelo de Nota Fiscal (mantido como está)
 model NotaFiscal {
-  id                    Int                     @id @default(autoincrement())
-  numero                String
-  serie                 String
-  dataEmissao           DateTime
-  tipo                  TipoNotaFiscal
-  status                StatusNotaFiscal        @default(EMITIDA)
-  naturezaOperacao      NaturezaOperacao
-  valorTotal            Float                   @default(0.0)
-  chaveAcesso           String?
-  discriminacao         String
-  issRetido             Boolean                 @default(false)
-  pisRetido             Boolean                 @default(false)
-  cofinsRetido          Boolean                 @default(false)
-  inssRetido            Boolean                 @default(false)
-  irRetido              Boolean                 @default(false)
-  csllRetido            Boolean                 @default(false)
-  contribuinteId        Int
-  contribuinte          Contribuinte            @relation(fields: [contribuinteId], references: [id])
-  tomadorId             Int
-  tomador               Tomador                 @relation(fields: [tomadorId], references: [id])
-  servicos              Servico[]
-  nfseDetalhes          NfseDetalhes?
-  createdAt             DateTime                @default(now())
-  updatedAt             DateTime                @updatedAt
-  NotaFiscalItemServico NotaFiscalItemServico[]
+  id               Int              @id @default(autoincrement())
+  numero           String
+  serie            String
+  dataEmissao      DateTime
+  tipo             TipoNotaFiscal
+  status           StatusNotaFiscal @default(EMITIDA)
+  naturezaOperacao NaturezaOperacao
+  valorTotal       Float            @default(0.0)
+  chaveAcesso      String?
+  discriminacao    String
+  issRetido        Boolean          @default(false)
+  pisRetido        Boolean          @default(false)
+  cofinsRetido     Boolean          @default(false)
+  inssRetido       Boolean          @default(false)
+  irRetido         Boolean          @default(false)
+  csllRetido       Boolean          @default(false)
+  contribuinteId   Int
+  contribuinte     Contribuinte     @relation(fields: [contribuinteId], references: [id])
+  tomadorId        Int
+  tomador          Tomador          @relation(fields: [tomadorId], references: [id])
+  servicos         Servico[]
+  nfseDetalhes     NfseDetalhes?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 }
 
 enum NaturezaOperacao {
@@ -153,15 +152,6 @@ enum NaturezaOperacao {
   IMUNIDADE
   NAO_INCIDENCIA
   EXPORTACAO
-}
-
-model NotaFiscalItemServico {
-  id            Int        @id @default(autoincrement())
-  notaFiscalId  Int
-  codigoServico String
-  notaFiscal    NotaFiscal @relation(fields: [notaFiscalId], references: [id])
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
 }
 
 enum TipoNotaFiscal {
@@ -279,7 +269,7 @@ model AlertaFaturamento {
   mensagem       String
   faturamento    String
   dataAlerta     DateTime     @default(now())
-  notificado     Boolean      @default(false)
+  lido           Boolean      @default(false)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   contribuinte   Contribuinte @relation(fields: [contribuinteId], references: [id])

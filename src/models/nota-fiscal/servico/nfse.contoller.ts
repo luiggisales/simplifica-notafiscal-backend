@@ -176,12 +176,32 @@ export class NFSeController {
       `);
   }
 
-  @Get('contribuinte/:contribuinteId/notificacao-faturamento')
+  @Get('alerta-faturamento/contribuinte/:contribuinteId/')
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
-  async getNotificacaoFaturamento(
+  async getAlertasFaturamento(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
-  ): Promise<AlertaFaturamento[]> {
-    return await this.nfseService.getAlertasFaturamento(contribuinteId);
+    @Query('page', new ParseIntPipe({ optional: true })) page: number = 1,
+    @Query('limit', new ParseIntPipe({ optional: true })) limit: number = 10,
+    @UsuarioDecorator() usuario: Usuario,
+  ): Promise<{ alertas: AlertaFaturamento[]; total: number }> {
+    return await this.nfseService.getAlertasFaturamento(
+      contribuinteId,
+      usuario,
+      page,
+      limit,
+    );
+  }
+
+  @Patch('alerta-faturamento/:alertaId/marcar-como-lido')
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async marcarAlertaFaturamentoLido(
+    @Param('alertaId', ParseIntPipe) alertaId: number,
+    @UsuarioDecorator() usuario: Usuario,
+  ) {
+    return await this.nfseService.marcarAlertaFaturamentoLido(
+      alertaId,
+      usuario,
+    );
   }
 
   @Get('faturamento/:contribuinteId')

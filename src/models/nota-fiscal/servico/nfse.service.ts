@@ -4,10 +4,11 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { AlertaFaturamento, Prisma, Role, Usuario } from '@prisma/client';
-import Redis from 'ioredis'; // Adicionado
+import Redis from 'ioredis';
 import { EmailQueueService } from 'src/email-queue/email-queue.service';
 import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
 import { NotificacaoService } from 'src/notificacao/notificacao.service';
@@ -23,6 +24,8 @@ import {
 
 @Injectable()
 export class NFSeService {
+  private readonly logger = new Logger(NFSeService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notafiscalUtilsService: NotaFiscalUtilsService,
@@ -507,7 +510,6 @@ export class NFSeService {
           },
         },
         nfseDetalhes: true,
-        NotaFiscalItemServico: true,
         tomador: true, // Removemos a inclusão de municipio
         servicos: {
           include: {
@@ -627,7 +629,6 @@ export class NFSeService {
           },
         },
         nfseDetalhes: true,
-        NotaFiscalItemServico: true,
         tomador: true, // Removemos a inclusão de municipio
         servicos: {
           include: {
@@ -953,14 +954,89 @@ export class NFSeService {
 
   async getAlertasFaturamento(
     contribuinteId: number,
-  ): Promise<AlertaFaturamento[]> {
-    const notificacoesFaturamento =
-      await this.prisma.alertaFaturamento.findMany({
+    usuario: Usuario,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ alertas: AlertaFaturamento[]; total: number }> {
+    await this.verificarContribuinte(usuario, contribuinteId);
+
+    const cacheKey = `alertas-faturamento:${contribuinteId}:${page}:${limit}`;
+    let cachedResult: string | null = null;
+
+    try {
+      cachedResult = await this.redis.get(cacheKey);
+      if (cachedResult) {
+        this.logger.log(`Cache hit for ${cacheKey}`);
+        return JSON.parse(cachedResult);
+      }
+    } catch (error) {
+      this.logger.error(`Failed to fetch from Redis: ${error.message}`);
+    }
+
+    this.logger.log(`Cache miss for ${cacheKey}`);
+
+    const skip = (page - 1) * limit;
+
+    // Busca os alertas com paginação
+    const [alertas, total] = await Promise.all([
+      this.prisma.alertaFaturamento.findMany({
         where: { contribuinteId },
         orderBy: { dataAlerta: 'desc' },
-      });
+        skip,
+        take: limit,
+      }),
+      this.prisma.alertaFaturamento.count({
+        where: { contribuinteId },
+      }),
+    ]);
 
-    return notificacoesFaturamento;
+    const result = { alertas, total };
+
+    try {
+      await this.redis.set(cacheKey, JSON.stringify(result), 'EX', 3600);
+      this.logger.log(`Cache set for ${cacheKey}`);
+    } catch (error) {
+      this.logger.error(`Failed to set cache in Redis: ${error.message}`);
+    }
+
+    return result;
+  }
+
+  async marcarAlertaFaturamentoLido(alertaId: number, usuario: Usuario) {
+    const alerta = await this.prisma.alertaFaturamento.findUnique({
+      where: { id: alertaId },
+    });
+
+    if (!alerta) {
+      throw new NotFoundException('Alerta não encontrado.');
+    }
+
+    await this.verificarContribuinte(usuario, alerta.contribuinteId);
+
+    if (alerta.lido) {
+      return { message: 'Alerta já foi marcado como lido.' };
+    }
+
+    await this.prisma.alertaFaturamento.update({
+      where: { id: alertaId },
+      data: { lido: true },
+    });
+
+    // Invalida todas as chaves de cache relacionadas a alertas-faturamento do contribuinte
+    const cachePattern = `alertas-faturamento:${alerta.contribuinteId}:*`;
+    try {
+      const keys = await this.redis.keys(cachePattern);
+      if (keys.length > 0) {
+        await this.redis.del(...keys);
+        this.logger.log(`Cache deleted for pattern ${cachePattern}`);
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to delete cache for pattern ${cachePattern}: ${error.message}`,
+      );
+    }
+
+    return { message: 'Alerta marcado como lido com sucesso.' };
   }
   // Método para obter o faturamento inicial (chamado ao carregar a tela no front-end)
   async getFaturamentoUltimos12Meses(contribuinteId: number, usuario: Usuario) {
