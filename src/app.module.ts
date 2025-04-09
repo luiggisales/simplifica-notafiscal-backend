@@ -14,6 +14,7 @@ import { UsuarioModule } from './models/usuario/usuario.module';
 import { NotificacaoModule } from './notificacao/notificacao.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PrismaService } from './prisma/prisma.service';
+import { RedisModule } from './redis/redis.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { PrismaService } from './prisma/prisma.service';
     NFSeModule,
     EmailQueueModule,
     NotificacaoModule,
+    RedisModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService, NotificacaoScheduler],

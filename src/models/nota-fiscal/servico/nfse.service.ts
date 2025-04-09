@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-unsafe-return */
+import { InjectRedis } from '@nestjs-modules/ioredis';
 import {
   BadRequestException,
   ForbiddenException,
@@ -5,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AlertaFaturamento, Prisma, Role, Usuario } from '@prisma/client';
+import Redis from 'ioredis'; // Adicionado
 import { EmailQueueService } from 'src/email-queue/email-queue.service';
 import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
 import { NotificacaoService } from 'src/notificacao/notificacao.service';
@@ -25,6 +28,7 @@ export class NFSeService {
     private readonly notafiscalUtilsService: NotaFiscalUtilsService,
     private readonly emailQueueService: EmailQueueService,
     private readonly notificacaoService: NotificacaoService,
+    @InjectRedis() private readonly redis: Redis,
   ) {}
 
   private verificarUsuarioContribuinte(usuario: Usuario) {
@@ -994,18 +998,87 @@ export class NFSeService {
     };
   }
 
-  async getFaturamentoAnual(contribuinteId: number, usuario: Usuario) {
+  async getFaturamentoAnual(
+    contribuinteId: number,
+    usuario: Usuario,
+    ano: number,
+  ) {
     await this.verificarContribuinte(usuario, contribuinteId);
 
-    const faturamentoAnual = await this.prisma.faturamentoAnual.findMany({
-      where: { contribuinteId },
-      orderBy: { ano: 'desc' },
+    // Chave única para o cache
+    const cacheKey = `faturamento-anual:${contribuinteId}:${ano}`;
+
+    // Tenta buscar o resultado do cache
+    const cachedFaturamento = await this.redis.get(cacheKey);
+    if (cachedFaturamento) {
+      return JSON.parse(cachedFaturamento);
+    }
+
+    // Validação do ano
+    const anoAtual = new Date().getFullYear();
+    if (ano < 2000 || ano > anoAtual + 1) {
+      throw new BadRequestException(
+        `O ano deve estar entre 2000 e ${anoAtual + 1}.`,
+      );
+    }
+
+    // Busca o faturamento no banco de dados
+    let faturamentoAnual = await this.prisma.faturamentoAnual.findFirst({
+      where: {
+        contribuinteId,
+        ano,
+      },
     });
 
-    return faturamentoAnual.map((item) => ({
-      ano: item.ano,
-      faturamento: parseFloat(item.faturamento).toFixed(2),
-    }));
+    // Se não houver registro, calcula o faturamento com base nas notas fiscais
+    if (!faturamentoAnual) {
+      const dataInicio = new Date(ano, 0, 1); // 1º de janeiro do ano
+      const dataFim = new Date(ano, 11, 31, 23, 59, 59, 999); // 31 de dezembro do ano
+
+      const notasFiscais = await this.prisma.notaFiscal.findMany({
+        where: {
+          contribuinteId,
+          dataEmissao: {
+            gte: dataInicio,
+            lte: dataFim,
+          },
+          status: 'EMITIDA', // Considerar apenas notas emitidas
+        },
+      });
+
+      const faturamentoCalculado = notasFiscais.reduce(
+        (total, nota) => total + parseFloat(nota.valorTotal.toString()),
+        0,
+      );
+
+      // Salva o faturamento calculado na tabela FaturamentoAnual
+      faturamentoAnual = await this.prisma.faturamentoAnual.create({
+        data: {
+          contribuinteId,
+          ano,
+          faturamento: faturamentoCalculado.toString(),
+        },
+      });
+    }
+
+    // Monta a resposta
+    const response = {
+      faturamento: faturamentoAnual
+        ? {
+            id: faturamentoAnual.id,
+            contribuinteId: faturamentoAnual.contribuinteId,
+            ano: faturamentoAnual.ano,
+            faturamento: parseFloat(faturamentoAnual.faturamento).toFixed(2),
+            createdAt: faturamentoAnual.createdAt.toISOString(),
+            updatedAt: faturamentoAnual.updatedAt.toISOString(),
+          }
+        : null,
+    };
+
+    // Armazena o resultado no cache por 1 hora (3600 segundos)
+    await this.redis.set(cacheKey, JSON.stringify(response), 'EX', 3600);
+
+    return response;
   }
 
   async resetFaturamento(contribuinteId: number) {
@@ -1022,11 +1095,9 @@ export class NFSeService {
     const dataInicio = new Date();
     dataInicio.setFullYear(dataInicio.getFullYear() - 1);
 
-    // Verifica se o reset é necessário
     const ultimoReset = contribuinte.ultimoResetFaturamento;
     let faturamentoAtual = parseFloat(contribuinte.faturamento || '0');
 
-    // Se o último reset foi antes do início do período de 12 meses ou nunca foi feito, recalcula o faturamento
     if (!ultimoReset || ultimoReset < dataInicio) {
       const notasFiscais = await this.prisma.notaFiscal.findMany({
         where: {
@@ -1042,7 +1113,6 @@ export class NFSeService {
         0,
       );
 
-      // Verifica se o faturamento do ano anterior precisa ser salvo
       const anoAnterior = anoAtual - 1;
       const faturamentoAnterior = parseFloat(contribuinte.faturamento || '0');
 
@@ -1064,9 +1134,12 @@ export class NFSeService {
             },
           });
         }
+
+        // Invalidar o cache do ano anterior
+        const cacheKey = `faturamento-anual:${contribuinteId}:${anoAnterior}`;
+        await this.redis.del(cacheKey);
       }
 
-      // Atualiza o faturamento e a data do último reset
       await this.prisma.contribuinte.update({
         where: { id: contribuinteId },
         data: {
@@ -1074,6 +1147,10 @@ export class NFSeService {
           ultimoResetFaturamento: new Date(),
         },
       });
+
+      // Invalidar o cache do ano atual
+      const cacheKeyAtual = `faturamento-anual:${contribuinteId}:${anoAtual}`;
+      await this.redis.del(cacheKeyAtual);
     }
 
     return faturamentoAtual;

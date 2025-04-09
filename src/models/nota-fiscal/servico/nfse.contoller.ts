@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-return */
 import {
   Body,
   Controller,
@@ -195,13 +196,19 @@ export class NFSeController {
     );
   }
 
-  @Get('faturamento-anual/:contribuinteId')
+  @Get('faturamento-anual/contribuinte/:contribuinteId/')
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getFaturamentoAnual(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
     @UsuarioDecorator() usuario: Usuario,
+    @Query('ano', new ParseIntPipe({ optional: true })) ano?: number,
   ) {
-    return this.nfseService.getFaturamentoAnual(contribuinteId, usuario);
+    const anoConsulta = ano || new Date().getFullYear();
+    return this.nfseService.getFaturamentoAnual(
+      contribuinteId,
+      usuario,
+      anoConsulta,
+    );
   }
 
   @Get(':id')
