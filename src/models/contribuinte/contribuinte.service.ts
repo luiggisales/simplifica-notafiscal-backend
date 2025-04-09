@@ -94,7 +94,7 @@ export class ContribuinteService {
     // Atualizar o status do usuário
     await this.prisma.usuario.update({
       where: { id: usuarioId },
-      data: { isContribuinteCadastroCompleto: true },
+      data: { isContribuinteCadastroCompleto: true, e_contribuinte: true },
     });
 
     return {
