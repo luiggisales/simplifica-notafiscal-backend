@@ -35,17 +35,8 @@ export class MunicipioController {
 
   @Get()
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
-  async findAll(): Promise<{
-    message: string;
-    status: number;
-    data: Municipio[];
-  }> {
-    const municipios = await this.municipioService.findAll();
-    return {
-      message: 'Municípios recuperados com sucesso!',
-      status: HttpStatus.OK,
-      data: municipios,
-    };
+  async findAll(): Promise<Municipio[]> {
+    return await this.municipioService.findAll();
   }
 
   @Get(':id')
