@@ -1,4 +1,5 @@
 import { ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import * as cookieParser from 'cookie-parser';
 import * as dotenv from 'dotenv';
@@ -9,6 +10,9 @@ dotenv.config();
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const configService = app.get(ConfigService);
+  const port = configService.get<number>('PORT', 3000);
+
   app.enableCors({
     origin: [
       process.env.FRONTEND_URL,
@@ -25,8 +29,8 @@ async function bootstrap() {
       transform: true, // Transforma os dados pro tipo correto (ex.: string pra number)
     }),
   );
-  await app.listen(process.env.PORT || 3000, () => {
-    console.log(`Server is running on port ${process.env.PORT || 3000}`);
+  await app.listen(port, () => {
+    console.log(`Server is running on port ${port}`);
   });
 }
 void bootstrap();

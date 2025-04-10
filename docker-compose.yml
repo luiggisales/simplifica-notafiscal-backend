@@ -20,9 +20,11 @@ services:
     restart: always
     ports:
       - "6379:6379"
-    command: redis-server --requirepass "${REDIS_PASSWORD}"
+    command: sh -c "if [ -n \"${REDIS_PASSWORD}\" ]; then echo 'requirepass ${REDIS_PASSWORD}' > /tmp/redis.conf && redis-server /tmp/redis.conf --loglevel verbose; else redis-server --loglevel verbose; fi"
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "PING"]
       interval: 5s
       timeout: 3s
       retries: 5
