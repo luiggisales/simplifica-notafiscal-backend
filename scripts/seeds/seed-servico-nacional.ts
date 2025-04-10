@@ -2,8 +2,18 @@
 /* eslint-disable @typescript-eslint/no-misused-promises */
 import { PrismaClient } from '@prisma/client';
 import { parse } from 'csv-parse';
+import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 import * as path from 'path';
+
+// Carrega o arquivo .env da raiz do projeto
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
+// Verifica se o DATABASE_URL foi carregado
+if (!process.env.DATABASE_URL) {
+  console.error('Erro: DATABASE_URL não encontrado no arquivo .env.');
+  process.exit(1);
+}
 
 const prisma = new PrismaClient();
 
