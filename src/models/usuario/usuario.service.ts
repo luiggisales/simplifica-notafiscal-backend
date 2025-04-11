@@ -60,7 +60,11 @@ export class UsuarioService {
         id,
       },
       include: {
-        contribuinte: true,
+        contribuinte: {
+          include: {
+            CnaesSecundarios: true,
+          },
+        },
       },
     });
 
@@ -105,7 +109,12 @@ export class UsuarioService {
     const usuario = await this.prisma.usuario.findUnique({
       where: { email },
       include: {
-        contribuinte: true,
+        contribuinte: {
+          include: {
+            CnaesSecundarios: true,
+            municipio: true,
+          },
+        },
       },
     });
 

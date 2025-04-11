@@ -40,6 +40,16 @@ model RefreshToken {
   @@index([deviceId])
 }
 
+model RevokedToken {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  type      String // "access" ou "refresh"
+  usuarioId Int
+  deviceId  String
+  revokedAt DateTime @default(now())
+  expiresAt DateTime
+}
+
 // Modelo de Município (mantido como está)
 model Municipio {
   id                   Int                   @id @default(autoincrement())

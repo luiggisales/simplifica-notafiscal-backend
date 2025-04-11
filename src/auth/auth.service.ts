@@ -114,9 +114,8 @@ export class AuthService {
           email: usuario.email,
           e_contribuinte: usuario.e_contribuinte,
           role: usuario.role,
-          token: accessToken, // Access token gerado
-          refreshToken: refreshToken, // Refresh token no corpo da resposta
-          signed: true,
+          token: accessToken,
+          refreshToken: refreshToken,
         },
       };
     } else {
@@ -139,7 +138,6 @@ export class AuthService {
         signed: true,
       });
 
-      // Retorna a resposta para o cliente com os dados de autenticação
       return {
         status: HttpStatus.OK,
         message: 'Login efetuado com sucesso',
@@ -148,23 +146,82 @@ export class AuthService {
           email: usuario.email,
           contribuinte: usuario.contribuinte ?? null,
           role: usuario.role,
-          token: accessToken, // Access token gerado
+          token: accessToken,
         },
       };
     }
   }
 
-  // Método de logout
   async logout(
     @Req() req,
     @Res({ passthrough: true }) res,
     usuarioId: number,
     deviceId: string,
+    accessToken?: string, // Access token a ser revogado (opcional, enviado pelo cliente)
+    refreshToken?: string, // Refresh token a ser revogado (opcional, enviado pelo cliente)
   ) {
     const usuario = await this.usuarioService.findOne(usuarioId);
 
     if (!usuario) {
       throw new UnauthorizedException('Usuário não encontrado.');
+    }
+
+    // Verifica se o refresh token é válido (se fornecido)
+    if (refreshToken) {
+      const tokenInDb = await this.prisma.refreshToken.findFirst({
+        where: {
+          usuarioId,
+          deviceId,
+        },
+      });
+
+      if (!tokenInDb) {
+        throw new UnauthorizedException(
+          'Refresh Token não encontrado para este dispositivo.',
+        );
+      }
+
+      const isTokenValid = await bcrypt.compare(refreshToken, tokenInDb.token);
+      if (!isTokenValid) {
+        throw new UnauthorizedException('Refresh Token inválido.');
+      }
+
+      // Verifica se o refresh token está expirado
+      if (tokenInDb.expiresAt < new Date()) {
+        throw new UnauthorizedException('Refresh Token expirado.');
+      }
+    }
+
+    // Adiciona o access token à lista de tokens revogados (se fornecido)
+    if (accessToken) {
+      const payload = this.jwtService.decode(accessToken);
+      if (payload && payload.exp) {
+        await this.prisma.revokedToken.create({
+          data: {
+            token: accessToken,
+            type: 'access',
+            usuarioId,
+            deviceId,
+            expiresAt: new Date(payload.exp * 1000),
+          },
+        });
+      }
+    }
+
+    // Adiciona o refresh token à lista de tokens revogados (se fornecido)
+    if (refreshToken) {
+      const payload = this.jwtService.decode(refreshToken);
+      if (payload && payload.exp) {
+        await this.prisma.revokedToken.create({
+          data: {
+            token: refreshToken,
+            type: 'refresh',
+            usuarioId,
+            deviceId,
+            expiresAt: new Date(payload.exp * 1000),
+          },
+        });
+      }
     }
 
     // Remove o refresh token do banco de dados
@@ -175,14 +232,14 @@ export class AuthService {
       },
     });
 
-    // Atualiza o refresh token no banco de dados do usuário
+    // Limpa o refresh token do usuário
     await this.usuarioService.updateRefrechToken(usuarioId, null);
 
     // Identifica o tipo de cliente (web ou mobile)
     const isMobile = req.headers['x-client-type'] === 'mobile';
 
     if (!isMobile) {
-      // Limpa os cookies apenas para clientes web
+      // Limpa os cookies para clientes web
       res.clearCookie(process.env.COOKIE_REFRESH_TOKEN as string, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
@@ -206,9 +263,17 @@ export class AuthService {
     };
   }
 
-  // Método para obter usuário autenticado
   async getAuthenticatedUser(token: string) {
     try {
+      // Verifica se o token está na lista de tokens revogados
+      const revokedToken = await this.prisma.revokedToken.findUnique({
+        where: { token },
+      });
+
+      if (revokedToken) {
+        throw new UnauthorizedException('Token revogado.');
+      }
+
       // Verifica o token e extrai o payload
       const payload: JwtPayload = this.jwtService.verify(token);
 
@@ -231,7 +296,6 @@ export class AuthService {
     }
   }
 
-  // Gerar o token JWT
   async generateToken(usuario: {
     id: number;
     email: string;
@@ -250,9 +314,17 @@ export class AuthService {
     return await this.jwtService.signAsync(payload);
   }
 
-  // Método de geração de refresh token
   async generateRefreshToken(refreshToken: string) {
     try {
+      // Verifica se o refresh token está na lista de tokens revogados
+      const revokedToken = await this.prisma.revokedToken.findUnique({
+        where: { token: refreshToken },
+      });
+
+      if (revokedToken) {
+        throw new UnauthorizedException('Refresh Token revogado.');
+      }
+
       // Decodifica o refresh token
       const payload = await this.jwtService.verifyAsync(refreshToken);
 
@@ -284,6 +356,15 @@ export class AuthService {
     deviceId: string,
   ) {
     try {
+      // Verifica se o refresh token está na lista de tokens revogados
+      const revokedToken = await this.prisma.revokedToken.findUnique({
+        where: { token: refreshToken },
+      });
+
+      if (revokedToken) {
+        throw new UnauthorizedException('Refresh Token revogado.');
+      }
+
       // Verifica se o refresh token corresponde ao dispositivo
       const tokenInDB = await this.prisma.refreshToken.findFirst({
         where: {
@@ -350,13 +431,11 @@ export class AuthService {
       const isMobile = req.headers['x-client-type'] === 'mobile';
 
       if (isMobile) {
-        // Retorna o refresh token no corpo da resposta para clientes móveis
         return {
           accessToken: newAccessToken,
           refreshToken: newRefreshToken,
         };
       } else {
-        // Define o cookie HTTP-Only para o refresh token em navegadores
         res.cookie(
           process.env.COOKIE_REFRESH_TOKEN as string,
           newRefreshToken,
@@ -382,24 +461,19 @@ export class AuthService {
     }
   }
 
-  // Método para obter o Device ID associado ao Refresh Token
   async getDeviceIdByRefreshToken(refreshToken: string) {
     try {
-      // Aqui declaramos explicitamente o tipo de retorno da consulta
       const tokenInDB = await this.prisma.refreshToken.findFirst({
         where: {
-          token: refreshToken, // Verifica se o token corresponde
+          token: refreshToken,
         },
       });
 
-      // Se não encontrar o refresh token no banco de dados
       if (!tokenInDB) {
         throw new BadRequestException(
           'Refresh Token não encontrado no banco de dados',
         );
       }
-
-      // Retorna o deviceId associado ao refresh token
 
       return {
         deviceId: tokenInDB.deviceId,

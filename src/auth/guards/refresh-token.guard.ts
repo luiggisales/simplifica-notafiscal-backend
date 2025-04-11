@@ -19,7 +19,6 @@ export class RefreshTokenGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
 
-    // Acessa os cookies assinados
     const refreshToken =
       request.signedCookies?.[process.env.COOKIE_REFRESH_TOKEN as string] ??
       null;
@@ -34,15 +33,22 @@ export class RefreshTokenGuard implements CanActivate {
       throw new UnauthorizedException('Device ID não fornecido.');
     }
 
+    // Verifica se o refresh token está na lista de tokens revogados
+    const revokedToken = await this.prisma.revokedToken.findUnique({
+      where: { token: refreshToken },
+    });
+
+    if (revokedToken) {
+      throw new UnauthorizedException('Refresh Token revogado.');
+    }
+
     try {
-      // Verifica o refresh token
       const payload: JwtPayload = this.jwtService.verify(refreshToken);
 
       if (!payload?.id) {
         throw new UnauthorizedException('Refresh Token inválido ou expirado.');
       }
 
-      // Verifica se o refresh token corresponde ao dispositivo
       const tokenInDb = await this.prisma.refreshToken.findFirst({
         where: {
           deviceId: deviceId,
@@ -56,18 +62,15 @@ export class RefreshTokenGuard implements CanActivate {
         );
       }
 
-      // Compara o refresh token enviado com o hash armazenado no banco de dados
       const isTokenValid = await bcrypt.compare(refreshToken, tokenInDb.token);
       if (!isTokenValid) {
         throw new UnauthorizedException('Refresh Token inválido.');
       }
 
-      // Verifica se o refresh token está expirado
       if (tokenInDb.expiresAt < new Date()) {
         throw new UnauthorizedException('Refresh Token expirado.');
       }
 
-      // Adiciona o payload ao request para uso posterior
       request['user'] = payload;
 
       return true;

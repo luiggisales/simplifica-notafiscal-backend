@@ -18,7 +18,6 @@ import { IsPublic } from './decorators/is-public.decorator';
 import { RoleDecorator } from './decorators/role.decorator';
 import { LoginRequestBody } from './dto/login.dto';
 import { JwtAuthGuard } from './guards/jwt.guard';
-import { PublicGuard } from './guards/public.guard';
 import { RefreshTokenGuard } from './guards/refresh-token.guard';
 import { RolesGuard } from './guards/role.guard';
 
@@ -30,36 +29,38 @@ export class AuthController {
   ) {}
 
   @Post('login')
-  @IsPublic() // Isso deve garantir que a rota não precise de autenticação
+  @IsPublic()
   async login(
     @Body() loginDto: LoginRequestBody,
     @Req() req: Request,
     @Res({ passthrough: true }) res,
   ) {
-    // Verifica se o dispositivo foi enviado no body
     if (!loginDto.deviceId) {
       throw new BadRequestException('Device ID não fornecido');
     }
 
-    // Chama o método login do AuthService, passando o response e loginDto
     return await this.authService.login(req, res, loginDto);
   }
 
   @Post('/logout')
-  @UseGuards(PublicGuard) // Usa o PublicGuard para o logout
-  async logout(@Req() request: Request, @Res({ passthrough: true }) res) {
+  @UseGuards(JwtAuthGuard)
+  async logout(
+    @Req() request: Request,
+    @Res({ passthrough: true }) res,
+    @Headers('authorization') authHeader: string,
+  ) {
     const deviceId =
       request.signedCookies[process.env.COOKIE_DEVICE_ID as string];
     const refreshToken =
       request.signedCookies[process.env.COOKIE_REFRESH_TOKEN as string];
+    const accessToken = authHeader?.replace('Bearer ', '');
 
-    if (!refreshToken || !deviceId) {
+    if (!refreshToken || !deviceId || !accessToken) {
       throw new UnauthorizedException(
-        'Refresh Token e Device ID são obrigatórios.',
+        'Access Token, Refresh Token e Device ID são obrigatórios.',
       );
     }
 
-    // Decodifica o refresh token para obter o payload
     const payload = this.jwtService.decode(refreshToken);
 
     if (!payload?.id) {
@@ -68,14 +69,20 @@ export class AuthController {
 
     const usuarioId = payload.id;
 
-    return await this.authService.logout(request, res, usuarioId, deviceId);
+    return await this.authService.logout(
+      request,
+      res,
+      usuarioId,
+      deviceId,
+      accessToken,
+      refreshToken,
+    );
   }
 
   @Get('/me')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getAuthenticatedUser(@Headers('authorization') authHeader: string) {
-    // Extrai o token do cabeçalho
     const token = authHeader?.replace('Bearer ', '');
 
     if (!token) {
@@ -85,9 +92,8 @@ export class AuthController {
     return this.authService.getAuthenticatedUser(token);
   }
 
-  // Método para atualizar o access token com o refresh token
   @Get('/refresh-token')
-  @UseGuards(RefreshTokenGuard) // Se necessário, pode usar um guard
+  @UseGuards(RefreshTokenGuard)
   async refreshToken(@Req() request: Request, @Res({ passthrough: true }) res) {
     const refreshToken =
       request.signedCookies[process.env.COOKIE_REFRESH_TOKEN as string];
@@ -100,7 +106,6 @@ export class AuthController {
       );
     }
 
-    // Chama o serviço para gerar o novo refresh token e access token
     return this.authService.refreshToken(request, res, refreshToken, deviceId);
   }
 
