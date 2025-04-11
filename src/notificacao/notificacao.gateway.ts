@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+
 @WebSocketGateway({
   cors: {
     origin: '*', // Ajuste conforme necessário para sua aplicação
@@ -49,5 +50,17 @@ export class NotificacaoGateway {
         `Notificação enviada para contribuinteId ${contribuinteId}: ${notificacao.mensagem}`,
       );
     }
+  }
+
+  enviarNotificacaoParaTodos(notificacao: {
+    tipo: string;
+    mensagem: string;
+    dataNotificacao: string;
+  }) {
+    // Envia para todos os clientes conectados
+    this.server.emit('notificacao', notificacao);
+    this.logger.log(
+      `Notificação enviada para todos os contribuintes: ${notificacao.mensagem}`,
+    );
   }
 }
