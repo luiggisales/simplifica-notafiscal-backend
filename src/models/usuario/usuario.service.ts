@@ -63,6 +63,7 @@ export class UsuarioService {
         contribuinte: {
           include: {
             CnaesSecundarios: true,
+            municipio: true,
           },
         },
       },

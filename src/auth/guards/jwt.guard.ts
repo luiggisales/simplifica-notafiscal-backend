@@ -29,7 +29,6 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
     const request = context.switchToHttp().getRequest();
     const token = request.headers['authorization']?.replace('Bearer ', '');
-    console.log(token);
 
     if (!token) {
       throw new UnauthorizedException('Token não fornecido.');
