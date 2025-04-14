@@ -8,7 +8,10 @@ import { Prisma, RegimeTributario, TipoRecolhimento } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MunicipioService } from '../municipio/municipio.service';
 import { CreateContribuinteDto } from './dto/create-contribuinte.dto';
-import { UpdateContribuinteDto } from './dto/update-contribuinte.dto';
+import {
+  UpdateContribuinteDto,
+  UpdatePerfilDto,
+} from './dto/update-contribuinte.dto';
 
 @Injectable()
 export class ContribuinteService {
@@ -236,6 +239,39 @@ export class ContribuinteService {
       status: HttpStatus.OK,
       data: updatedContribuinte,
     };
+  }
+
+  async updatePerfil(contribuinteId: number, dto: UpdatePerfilDto) {
+    // Verifica se o contribuinte existe
+    const contribuinte = await this.prisma.contribuinte.findUnique({
+      where: { id: contribuinteId },
+      include: { municipio: true },
+    });
+
+    if (!contribuinte) {
+      throw new NotFoundException('Contribuinte não encontrado.');
+    }
+
+    const dtoWithOutCnaesSecundarios = { ...dto };
+    delete dtoWithOutCnaesSecundarios.cnaesSecundarios;
+
+    // Atualiza apenas os campos permitidos
+    const updatedContribuinte = await this.prisma.contribuinte.update({
+      where: { id: contribuinteId },
+      data: {
+        ...dtoWithOutCnaesSecundarios,
+        CnaesSecundarios: dto.cnaesSecundarios && {
+          deleteMany: {}, // Remove os CNAEs secundários existentes
+          create: dto.cnaesSecundarios?.map((cnae) => ({
+            codigo: cnae.codigo,
+            descricao: cnae.descricao,
+          })),
+        },
+      },
+      include: { municipio: true, CnaesSecundarios: true },
+    });
+
+    return updatedContribuinte;
   }
 
   async remove(id: number) {

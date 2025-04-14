@@ -8,6 +8,8 @@ import {
   Patch,
   Post,
   Query,
+  Req,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
@@ -16,7 +18,10 @@ import { JwtAuthGuard } from 'src/auth/guards/jwt.guard';
 import { RolesGuard } from 'src/auth/guards/role.guard';
 import { ContribuinteService } from './contribuinte.service';
 import { CreateContribuinteDto } from './dto/create-contribuinte.dto';
-import { UpdateContribuinteDto } from './dto/update-contribuinte.dto';
+import {
+  UpdateContribuinteDto,
+  UpdatePerfilDto,
+} from './dto/update-contribuinte.dto';
 
 @Controller('contribuinte')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -58,12 +63,29 @@ export class ContribuinteController {
   }
 
   @Patch(':id')
-  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE) // Adiciona proteção
+  @RoleDecorator(Role.ADMIN, Role.GESTOR)
   async update(
-    @Param('id', ParseIntPipe) id: number, // Ajusta pra usar ParseIntPipe
+    @Param('id', ParseIntPipe) id: number,
     @Body() updateContribuinteDto: UpdateContribuinteDto,
   ) {
     return await this.contribuinteService.update(id, updateContribuinteDto);
+  }
+
+  @Patch('atualizar/perfil')
+  @RoleDecorator(Role.CONTRIBUINTE) // Apenas CONTRIBUINTE pode usar esta rota
+  async updatePerfil(@Req() req, @Body() updatePerfilDto: UpdatePerfilDto) {
+    const contribuinteId = req.user.contribuinte?.id;
+
+    console.log(req.user.contribuinte);
+
+    if (!contribuinteId) {
+      throw new UnauthorizedException('Contribuinte não encontrado.');
+    }
+
+    return await this.contribuinteService.updatePerfil(
+      contribuinteId,
+      updatePerfilDto,
+    );
   }
 
   @Delete(':id')
