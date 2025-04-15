@@ -365,8 +365,11 @@ export class ContribuinteService {
         },
       });
 
+      const logoSigned = await this.uploadService.getSignedUrl(key_aws);
+
       return {
         message: 'Logo atualizada com sucesso!',
+        logo: logoSigned,
         status: HttpStatus.OK,
       };
     });

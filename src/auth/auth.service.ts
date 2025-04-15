@@ -12,6 +12,7 @@ import { Contribuinte } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { UsuarioService } from 'src/models/usuario/usuario.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { UploadService } from 'src/upload/upload.service';
 import { LoginRequestBody } from './dto/login.dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 
@@ -21,6 +22,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly usuarioService: UsuarioService,
     private readonly prisma: PrismaService,
+    private readonly uploadService: UploadService,
   ) {}
 
   async login(
@@ -101,6 +103,10 @@ export class AuthService {
       },
     });
 
+    const logo = await this.uploadService.getSignedUrl(
+      usuario.contribuinte?.key_aws || '',
+    );
+
     // Identifica o tipo de cliente (web ou mobile)
     const isMobile = req.headers['x-client-type'] === 'mobile';
 
@@ -113,6 +119,7 @@ export class AuthService {
           id: usuario.id,
           email: usuario.email,
           e_contribuinte: usuario.e_contribuinte,
+          contribuinte: usuario.contribuinte ?? null,
           role: usuario.role,
           token: accessToken,
           refreshToken: refreshToken,
@@ -144,7 +151,10 @@ export class AuthService {
         data: {
           id: usuario.id,
           email: usuario.email,
-          contribuinte: usuario.contribuinte ?? null,
+          contribuinte: {
+            ...usuario.contribuinte,
+            logo,
+          },
           role: usuario.role,
           token: accessToken,
         },
@@ -284,12 +294,19 @@ export class AuthService {
         throw new BadRequestException('Usuário não encontrado');
       }
 
+      const logo = await this.uploadService.getSignedUrl(
+        user.contribuinte?.key_aws || '',
+      );
+
       return {
         id: user.id,
         email: user.email,
         role: user.role,
         e_contribuinte: user.e_contribuinte,
-        contribuinte: user.contribuinte,
+        contribuinte: {
+          ...user.contribuinte,
+          logo,
+        },
       };
     } catch (error) {
       throw new BadRequestException('Token inválido ou expirado');
