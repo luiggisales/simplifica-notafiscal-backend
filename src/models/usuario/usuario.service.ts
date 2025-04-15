@@ -2,12 +2,14 @@ import {
   BadRequestException,
   HttpStatus,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
+import { UpdateSenhaDto } from './dto/update-senha.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 
 @Injectable()
@@ -142,5 +144,46 @@ export class UsuarioService {
     return await this.prisma.usuario.findFirst({
       where: { refresh_token: refreshToken },
     });
+  }
+
+  async alterarSenha(userId: number, updateSenhaDto: UpdateSenhaDto) {
+    // Buscar o usuário no banco
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { id: userId },
+    });
+
+    if (!usuario) {
+      throw new NotFoundException('Usuário não encontrado');
+    }
+
+    // Verificar se a senha atual está correta
+    const isPasswordValid = await bcrypt.compare(
+      updateSenhaDto.senha,
+      usuario.senha,
+    );
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Senha atual incorreta');
+    }
+
+    // Verificar se a nova senha é igual à senha atual
+    if (updateSenhaDto.senha === updateSenhaDto.nova_senha) {
+      throw new BadRequestException(
+        'A nova senha deve ser diferente da senha atual',
+      );
+    }
+
+    // Criptografar a nova senha
+    const hashedNewPassword = await bcrypt.hash(updateSenhaDto.nova_senha, 10);
+
+    // Atualizar a senha no banco
+    await this.prisma.usuario.update({
+      where: { id: userId },
+      data: { senha: hashedNewPassword },
+    });
+
+    return {
+      status: HttpStatus.OK,
+      message: 'Senha atualizada com sucesso!',
+    };
   }
 }

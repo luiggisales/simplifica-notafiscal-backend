@@ -1,13 +1,17 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, RegimeTributario, TipoRecolhimento } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { UsuarioWithContribuinte } from 'src/types/usuario-with-contribuinte';
 import { MunicipioService } from '../municipio/municipio.service';
 import { CreateContribuinteDto } from './dto/create-contribuinte.dto';
+
+import { UploadService } from 'src/upload/upload.service';
 import {
   UpdateContribuinteDto,
   UpdatePerfilDto,
@@ -18,11 +22,13 @@ export class ContribuinteService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly municipioService: MunicipioService,
+    private readonly uploadService: UploadService,
   ) {}
 
   async create(
     usuarioId: number,
     createContribuinteDto: CreateContribuinteDto,
+    logo?: Express.Multer.File,
   ) {
     // Validar se o usuário já possui um contribuinte
     const usuario = await this.prisma.usuario.findUnique({
@@ -56,55 +62,83 @@ export class ContribuinteService {
         `Município com código IBGE ${createContribuinteDto.codigo_ibge} não encontrado`,
       );
     }
-    // Garantir que todos os campos obrigatórios sejam strings
-    const novoContribuinte = await this.prisma.contribuinte.create({
-      data: {
-        nome: createContribuinteDto.nome,
-        razao_social: createContribuinteDto.razao_social,
-        cnpj_cpf: createContribuinteDto.cnpj_cpf,
-        logradouro: createContribuinteDto.logradouro || '',
-        numero_casa: createContribuinteDto.numero_casa || '',
-        complemento: createContribuinteDto.complemento || '',
-        bairro: createContribuinteDto.bairro || '',
-        codigo_municipio: municipio.id, // Usar o ID do município
-        cep: createContribuinteDto.cep || '',
-        telefone_comercial: createContribuinteDto.telefone_comercial || '',
-        telefone_celular: createContribuinteDto.telefone_celular || '',
-        uf: createContribuinteDto.uf || '',
-        inscricao_municipal: createContribuinteDto.inscricao_municipal || '',
-        pis_pasep_nit: createContribuinteDto.pis_pasep_nit || '',
-        // faturamento: createContribuinteDto.faturamento || '',
-        tipo_recolhimento:
-          (createContribuinteDto.tipo_recolhimento as TipoRecolhimento) ||
-          'AUTÔNOMO',
-        regime_tributario:
-          (createContribuinteDto.regime_tributario as RegimeTributario) ||
-          'SIMPLES_NACIONAL',
-        cnae: createContribuinteDto.cnae || '',
-        CnaesSecundarios: {
-          createMany: {
-            data: createContribuinteDto.cnaesSecundarios || [],
+
+    return await this.prisma.$transaction(async (prisma) => {
+      // Criar o contribuinte primeiro, sem a logo
+      const novoContribuinte = await prisma.contribuinte.create({
+        data: {
+          nome: createContribuinteDto.nome,
+          razao_social: createContribuinteDto.razao_social,
+          cnpj_cpf: createContribuinteDto.cnpj_cpf,
+          logradouro: createContribuinteDto.logradouro || '',
+          numero_casa: createContribuinteDto.numero_casa || '',
+          complemento: createContribuinteDto.complemento || '',
+          bairro: createContribuinteDto.bairro || '',
+          codigo_municipio: municipio.id,
+          cep: createContribuinteDto.cep || '',
+          telefone_comercial: createContribuinteDto.telefone_comercial || '',
+          telefone_celular: createContribuinteDto.telefone_celular || '',
+          uf: createContribuinteDto.uf || '',
+          inscricao_municipal: createContribuinteDto.inscricao_municipal || '',
+          pis_pasep_nit: createContribuinteDto.pis_pasep_nit || '',
+          tipo_recolhimento:
+            (createContribuinteDto.tipo_recolhimento as TipoRecolhimento) ||
+            'AUTÔNOMO',
+          regime_tributario:
+            (createContribuinteDto.regime_tributario as RegimeTributario) ||
+            'SIMPLES_NACIONAL',
+          cnae: createContribuinteDto.cnae || '',
+          CnaesSecundarios: {
+            createMany: {
+              data: createContribuinteDto.cnaesSecundarios || [],
+            },
+          },
+          status: 'ATIVO',
+          Usuario: {
+            connect: { id: usuarioId },
           },
         },
-        status: 'ATIVO',
-        Usuario: {
-          connect: { id: usuarioId },
-        },
-      },
-      include: { CnaesSecundarios: true, municipio: true },
-    });
+        include: { CnaesSecundarios: true, municipio: true },
+      });
 
-    // Atualizar o status do usuário
-    await this.prisma.usuario.update({
-      where: { id: usuarioId },
-      data: { isContribuinteCadastroCompleto: true, e_contribuinte: true },
-    });
+      // Fazer o upload da logo para o S3, se fornecida, usando o contribuinteId
+      let key_aws: string | null = null;
+      let name_file: string | null = null;
+      if (logo) {
+        key_aws = await this.uploadService.uploadLogo(
+          logo,
+          novoContribuinte.id,
+        );
+        name_file = logo.originalname;
 
-    return {
-      message: 'Contribuinte criado com sucesso!',
-      status: HttpStatus.CREATED,
-      data: novoContribuinte,
-    };
+        // Atualizar o contribuinte com os dados da logo
+        await prisma.contribuinte.update({
+          where: { id: novoContribuinte.id },
+          data: {
+            key_aws,
+            name_file,
+          },
+        });
+      }
+
+      // Atualizar o status do usuário
+      await prisma.usuario.update({
+        where: { id: usuarioId },
+        data: { isContribuinteCadastroCompleto: true, e_contribuinte: true },
+      });
+
+      // Retornar o contribuinte com os dados atualizados
+      const contribuinteAtualizado = await prisma.contribuinte.findUnique({
+        where: { id: novoContribuinte.id },
+        include: { CnaesSecundarios: true, municipio: true },
+      });
+
+      return {
+        message: 'Contribuinte criado com sucesso!',
+        status: HttpStatus.CREATED,
+        data: contribuinteAtualizado,
+      };
+    });
   }
 
   async findAll(
@@ -272,6 +306,126 @@ export class ContribuinteService {
     });
 
     return updatedContribuinte;
+  }
+
+  async uploadLogoContribuinte(
+    contribuinteId: number,
+    logo: Express.Multer.File,
+    usuario: UsuarioWithContribuinte,
+  ) {
+    if (!logo) {
+      throw new BadRequestException('Nenhum arquivo foi enviado.');
+    }
+
+    // Verificar se o contribuinte pertence ao usuário autenticado
+    const contribuinte = await this.prisma.contribuinte.findUnique({
+      where: { id: contribuinteId },
+      include: { Usuario: true },
+    });
+
+    if (contribuinte) {
+      if (contribuinte?.Usuario?.id !== usuario.id) {
+        throw new BadRequestException(
+          'Contribuinte nao pertence ao usuario autenticado.',
+        );
+      }
+    }
+
+    if (!usuario.contribuinte) {
+      throw new NotFoundException('Contribuinte não encontrado.');
+    }
+
+    if (contribuinteId !== usuario.contribuinte?.id) {
+      throw new ForbiddenException(
+        'Acesso negado. Você nao pode alterar a logo de outro contribuinte.',
+      );
+    }
+
+    return await this.prisma.$transaction(async (tx) => {
+      // Verifica se o mesmo arquivo está sendo feito o upload 2 vezes
+      const logoExists = await tx.contribuinte.findUnique({
+        where: { id: contribuinteId },
+        select: { key_aws: true, name_file: true },
+      });
+
+      if (logoExists?.name_file === logo.originalname) {
+        throw new BadRequestException('Logo ja cadastrada.');
+      }
+
+      if (logoExists?.key_aws) {
+        await this.uploadService.deleteFile(logoExists.key_aws);
+      }
+
+      const key_aws = await this.uploadService.uploadLogo(logo, contribuinteId);
+      await tx.contribuinte.update({
+        where: { id: contribuinteId },
+        data: {
+          key_aws,
+          name_file: logo.originalname,
+        },
+      });
+
+      return {
+        message: 'Logo atualizada com sucesso!',
+        status: HttpStatus.OK,
+      };
+    });
+  }
+
+  async removerLogoContribuinte(
+    contribuinteId: number,
+    usuario: UsuarioWithContribuinte,
+  ) {
+    // Verificar se o contribuinte pertence ao usuário autenticado
+    const contribuinte = await this.prisma.contribuinte.findUnique({
+      where: { id: contribuinteId },
+      include: { Usuario: true },
+    });
+
+    if (contribuinte) {
+      if (contribuinte?.Usuario?.id !== usuario.id) {
+        throw new BadRequestException(
+          'Contribuinte nao pertence ao usuario autenticado.',
+        );
+      }
+    }
+
+    if (!usuario.contribuinte) {
+      throw new NotFoundException('Contribuinte não encontrado.');
+    }
+
+    if (contribuinteId !== usuario.contribuinte?.id) {
+      throw new ForbiddenException(
+        'Acesso negado. Você nao pode remover a logo de outro contribuinte.',
+      );
+    }
+
+    return await this.prisma.$transaction(async (tx) => {
+      const logoExists = await tx.contribuinte.findUnique({
+        where: { id: contribuinteId },
+        select: { key_aws: true, name_file: true },
+      });
+
+      if (!logoExists?.key_aws) {
+        throw new BadRequestException('Logo nao cadastrada.');
+      }
+
+      // Deleta a logo do S3
+      await this.uploadService.deleteFile(logoExists.key_aws);
+
+      await tx.contribuinte.update({
+        where: { id: contribuinteId },
+        data: {
+          key_aws: null,
+          name_file: null,
+        },
+      });
+
+      return {
+        message: 'Logo removida com sucesso!',
+        status: HttpStatus.OK,
+      };
+    });
   }
 
   async remove(id: number) {

@@ -85,6 +85,8 @@ model Contribuinte {
   regime_tributario      RegimeTributario       @default(SIMPLES_NACIONAL)
   status                 StatusContribuinte     @default(ATIVO)
   cnae                   String?
+  key_aws                String?
+  name_file              String?
   Usuario                Usuario?               @relation()
   NotaFiscal             NotaFiscal[]
   CnaesSecundarios       CnaesSecundarios[]

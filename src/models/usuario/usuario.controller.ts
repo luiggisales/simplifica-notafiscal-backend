@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
@@ -14,7 +15,10 @@ import { IsPublic } from 'src/auth/decorators/is-public.decorator';
 import { RoleDecorator } from 'src/auth/decorators/role.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt.guard';
 import { RolesGuard } from 'src/auth/guards/role.guard';
+import { UsuarioWithContribuinte } from 'src/types/usuario-with-contribuinte';
+import { UsuarioDecorator } from '../nota-fiscal/decorator/usuario.decorator';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
+import { UpdateSenhaDto } from './dto/update-senha.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 import { UsuarioService } from './usuario.service';
 
@@ -29,6 +33,8 @@ export class UsuarioController {
   }
 
   @Get()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN, Role.GESTOR)
   findAll() {
     return this.usuarioService.findAll();
   }
@@ -41,12 +47,29 @@ export class UsuarioController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateUsuarioDto: UpdateUsuarioDto) {
-    return this.usuarioService.update(+id, updateUsuarioDto);
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() updateUsuarioDto: UpdateUsuarioDto,
+  ) {
+    return this.usuarioService.update(id, updateUsuarioDto);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.usuarioService.remove(+id);
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.usuarioService.remove(id);
+  }
+
+  @Put('alterar-senha')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async alterarSenha(
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
+    @Body() updateSenhaDto: UpdateSenhaDto,
+  ) {
+    return await this.usuarioService.alterarSenha(usuario.id, updateSenhaDto);
   }
 }

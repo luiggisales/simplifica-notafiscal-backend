@@ -30,7 +30,10 @@ interface NotaFiscalServico {
   serie: string;
   dataEmissao: Date;
   naturezaOperacao: string;
-  prestador: Omit<ContribuinteWithUsuario, 'id' | 'createdAt' | 'updatedAt'> & {
+  prestador: Omit<
+    ContribuinteWithUsuario,
+    'id' | 'createdAt' | 'updatedAt' | 'key_aws' | 'name_file'
+  > & {
     municipio: Municipio;
   };
   tomador: Omit<Tomador, 'id' | 'createdAt' | 'updatedAt' | 'notasFiscais'> & {
