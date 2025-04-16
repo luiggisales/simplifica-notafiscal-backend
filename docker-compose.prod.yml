@@ -9,11 +9,8 @@ services:
     restart: always
     ports:
       - "3000:3000"
-    environment:
-      - NODE_ENV=production
-      - PORT=3000
-      - REDIS_HOST=redis
-      - MAIL_HOST=mailpit
+    env_file:
+      - .env
     depends_on:
       - redis
       - mailpit
@@ -27,6 +24,8 @@ services:
     ports:
       - "6379:6379"
     command: sh -c "if [ -n \"${REDIS_PASSWORD}\" ]; then echo 'requirepass ${REDIS_PASSWORD}' > /tmp/redis.conf && redis-server /tmp/redis.conf --loglevel verbose; else redis-server --loglevel verbose; fi"
+    env_file:
+      - .env
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
     healthcheck:
@@ -43,6 +42,8 @@ services:
     ports:
       - "1025:1025"
       - "8025:8025"
+    env_file:
+      - .env
     environment:
       - MP_SMTP_AUTH_ACCEPT_ANY=1
       - MP_SMTP_AUTH_ALLOW_INSECURE=1
