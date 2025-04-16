@@ -103,9 +103,12 @@ export class AuthService {
       },
     });
 
-    const logo = await this.uploadService.getSignedUrl(
-      usuario.contribuinte?.key_aws || '',
-    );
+    let logo: string | null = null;
+    if (usuario.contribuinte) {
+      logo = await this.uploadService.getSignedUrl(
+        usuario.contribuinte?.key_aws || '',
+      );
+    }
 
     // Identifica o tipo de cliente (web ou mobile)
     const isMobile = req.headers['x-client-type'] === 'mobile';
@@ -294,9 +297,12 @@ export class AuthService {
         throw new BadRequestException('Usuário não encontrado');
       }
 
-      const logo = await this.uploadService.getSignedUrl(
-        user.contribuinte?.key_aws || '',
-      );
+      let logo: string | null = null;
+      if (user.contribuinte) {
+        logo = await this.uploadService.getSignedUrl(
+          user.contribuinte?.key_aws || '',
+        );
+      }
 
       return {
         id: user.id,
