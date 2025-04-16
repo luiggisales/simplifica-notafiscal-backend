@@ -1,4 +1,19 @@
+version: '3.8'
+
 services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: simplifica_nota_fiscal_backend
+    restart: always
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    networks:
+      - backend_simplifica_network
+
   db_simplifica_nota_fiscal:
     image: postgres:latest
     container_name: db_simplifica_nota_fiscal
