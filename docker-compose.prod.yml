@@ -1,0 +1,60 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: simplifica_nota_fiscal_backend
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - REDIS_HOST=redis
+      - MAIL_HOST=mailpit
+    depends_on:
+      - redis
+      - mailpit
+    networks:
+      - backend_simplifica_network
+
+  redis:
+    image: redis:latest
+    container_name: redis
+    restart: always
+    ports:
+      - "6379:6379"
+    command: sh -c "if [ -n \"${REDIS_PASSWORD}\" ]; then echo 'requirepass ${REDIS_PASSWORD}' > /tmp/redis.conf && redis-server /tmp/redis.conf --loglevel verbose; else redis-server --loglevel verbose; fi"
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD", "redis-cli", "PING"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend_simplifica_network
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    environment:
+      - MP_SMTP_AUTH_ACCEPT_ANY=1
+      - MP_SMTP_AUTH_ALLOW_INSECURE=1
+    volumes:
+      - mailpit_data:/data
+    networks:
+      - backend_simplifica_network
+    restart: always
+
+networks:
+  backend_simplifica_network:
+    driver: bridge
+
+volumes:
+  mailpit_data:

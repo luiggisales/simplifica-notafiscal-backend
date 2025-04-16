@@ -1,0 +1,125 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Post,
+  Req,
+  Res,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { Role } from '@prisma/client';
+import { Request } from 'express';
+import { AuthService } from './auth.service';
+import { IsPublic } from './decorators/is-public.decorator';
+import { RoleDecorator } from './decorators/role.decorator';
+import { LoginRequestBody } from './dto/login.dto';
+import { JwtAuthGuard } from './guards/jwt.guard';
+import { RefreshTokenGuard } from './guards/refresh-token.guard';
+import { RolesGuard } from './guards/role.guard';
+
+@Controller('auth')
+export class AuthController {
+  constructor(
+    private readonly authService: AuthService,
+    private readonly jwtService: JwtService,
+  ) {}
+
+  @Post('login')
+  @IsPublic()
+  async login(
+    @Body() loginDto: LoginRequestBody,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res,
+  ) {
+    if (!loginDto.deviceId) {
+      throw new BadRequestException('Device ID não fornecido');
+    }
+
+    return await this.authService.login(req, res, loginDto);
+  }
+
+  @Post('/logout')
+  @UseGuards(JwtAuthGuard)
+  async logout(
+    @Req() request: Request,
+    @Res({ passthrough: true }) res,
+    @Headers('authorization') authHeader: string,
+  ) {
+    const deviceId =
+      request.signedCookies[process.env.COOKIE_DEVICE_ID as string];
+    const refreshToken =
+      request.signedCookies[process.env.COOKIE_REFRESH_TOKEN as string];
+    const accessToken = authHeader?.replace('Bearer ', '');
+
+    if (!refreshToken || !deviceId || !accessToken) {
+      throw new UnauthorizedException(
+        'Access Token, Refresh Token e Device ID são obrigatórios.',
+      );
+    }
+
+    const payload = this.jwtService.decode(refreshToken);
+
+    if (!payload?.id) {
+      throw new UnauthorizedException('Refresh Token inválido.');
+    }
+
+    const usuarioId = payload.id;
+
+    return await this.authService.logout(
+      request,
+      res,
+      usuarioId,
+      deviceId,
+      accessToken,
+      refreshToken,
+    );
+  }
+
+  @Get('/me')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  async getAuthenticatedUser(@Headers('authorization') authHeader: string) {
+    const token = authHeader?.replace('Bearer ', '');
+
+    if (!token) {
+      throw new BadRequestException('Token não fornecido');
+    }
+
+    return this.authService.getAuthenticatedUser(token);
+  }
+
+  @Get('/refresh-token')
+  @UseGuards(RefreshTokenGuard)
+  async refreshToken(@Req() request: Request, @Res({ passthrough: true }) res) {
+    const refreshToken =
+      request.signedCookies[process.env.COOKIE_REFRESH_TOKEN as string];
+    const deviceId =
+      request.signedCookies[process.env.COOKIE_DEVICE_ID as string];
+
+    if (!refreshToken || !deviceId) {
+      throw new BadRequestException(
+        'Refresh Token e Device ID são obrigatórios.',
+      );
+    }
+
+    return this.authService.refreshToken(request, res, refreshToken, deviceId);
+  }
+
+  @Get('/get-cookie')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  getCookie(@Req() req: Request) {
+    const deviceId = req.signedCookies[process.env.COOKIE_DEVICE_ID as string];
+    const refreshToken =
+      req.signedCookies[process.env.COOKIE_REFRESH_TOKEN as string];
+
+    return {
+      deviceId,
+      refreshToken,
+    };
+  }
+}

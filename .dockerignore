@@ -1,0 +1,41 @@
+# Ignorar a pasta node_modules, que é gerada localmente
+node_modules/
+
+# Ignorar arquivos de build do NestJS
+dist/
+
+# Ignorar arquivos de configuração locais
+*.env.local
+*.env.development
+
+# Ignorar arquivos temporários e logs
+*.log
+*.tmp
+
+# Ignorar arquivos de IDEs (Exemplo para VSCode, mas pode ser ajustado para o seu editor)
+.vscode/
+.idea/
+
+# Ignorar arquivos do Git
+.git/
+.gitignore
+
+# Ignorar arquivos de dependências de pacotes
+package-lock.json
+yarn.lock
+
+# Ignorar arquivos de testes, caso você tenha uma pasta de testes que não precisa no Docker
+test/
+tests/
+
+# Ignorar configurações específicas de ambientes locais
+docker-compose.override.yml
+docker-compose.dev.yml
+
+# Ignorar arquivos sensíveis de configuração que não precisam ser incluídos
+*.pem
+*.key
+*.crt
+
+# Ignorar a pasta de builds se você gerar algum tipo de bundle localmente
+build/

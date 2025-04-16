@@ -1,0 +1,340 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Modelo de Usuário (mantido como está)
+model Usuario {
+  id                             Int            @id @default(autoincrement())
+  email                          String         @unique
+  senha                          String
+  e_contribuinte                 Boolean        @default(true)
+  role                           Role           @default(CONTRIBUINTE)
+  isContribuinteCadastroCompleto Boolean        @default(false)
+  contribuinte                   Contribuinte?  @relation(fields: [contribuinteId], references: [id])
+  contribuinteId                 Int?           @unique
+  refresh_token                  String?
+  RefreshToken                   RefreshToken[]
+}
+
+enum Role {
+  ADMIN
+  GESTOR
+  CONTRIBUINTE
+}
+
+model RefreshToken {
+  id        Int      @id @default(autoincrement())
+  token     String
+  deviceId  String
+  usuarioId Int
+  expiresAt DateTime
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id])
+
+  @@unique([deviceId, usuarioId])
+  @@index([usuarioId])
+  @@index([deviceId])
+}
+
+model RevokedToken {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  type      String // "access" ou "refresh"
+  usuarioId Int
+  deviceId  String
+  revokedAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+// Modelo de Município (mantido como está)
+model Municipio {
+  id                   Int                   @id @default(autoincrement())
+  codigoIbge           String                @unique @map("codigo_ibge") // Ex.: "2303708" (Caucaia-CE)
+  nome                 String // Ex.: "Caucaia"
+  uf                   String // Ex.: "CE"
+  contribuintes        Contribuinte[] // Contribuintes associados a este município
+  servicosPorMunicipio ServicoPorMunicipio[] // Serviços associados a este município
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+}
+
+// Modelo de Contribuinte (mantido como está)
+model Contribuinte {
+  id                     Int                    @id @default(autoincrement())
+  nome                   String
+  razao_social           String                 @unique
+  cnpj_cpf               String                 @unique
+  logradouro             String?
+  numero_casa            String?
+  complemento            String?
+  bairro                 String?
+  codigo_municipio       Int                    @map("codigo_municipio") // Tornar obrigatório
+  municipio              Municipio              @relation(fields: [codigo_municipio], references: [id])
+  cep                    String?
+  telefone_comercial     String?
+  telefone_celular       String?
+  uf                     String?
+  inscricao_municipal    String?
+  pis_pasep_nit          String?
+  faturamento            String?
+  tipo_recolhimento      TipoRecolhimento       @default(AUTÔNOMO)
+  regime_tributario      RegimeTributario       @default(SIMPLES_NACIONAL)
+  status                 StatusContribuinte     @default(ATIVO)
+  cnae                   String?
+  key_aws                String?
+  name_file              String?
+  Usuario                Usuario?               @relation()
+  NotaFiscal             NotaFiscal[]
+  CnaesSecundarios       CnaesSecundarios[]
+  Tomador                Tomador[]
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+  ultimoResetFaturamento DateTime?
+  AlertaFaturamento      AlertaFaturamento[]
+  FaturamentoAnual       FaturamentoAnual[]
+  Notificacao            Notificacao[]
+  FaturamentoHistorico   FaturamentoHistorico[]
+}
+
+enum TipoRecolhimento {
+  EMPRESA
+  AUTÔNOMO
+  SOCIEDADES_DE_PROFISSIONAIS
+}
+
+enum RegimeTributario {
+  SIMPLES_NACIONAL
+  LUCRO_PRESUMIDO
+  LUCRO_REAL
+  MEI
+  REGIME_DE_TRIBUTACAO_DO_SIMPLES_NACIONAL_PARA_MEI
+}
+
+enum StatusContribuinte {
+  ATIVO
+  INATIVO
+  NÃO_LIBERADO
+}
+
+model CnaesSecundarios {
+  id             Int          @id @default(autoincrement())
+  codigo         String
+  descricao      String
+  contribuinteId Int
+  contribuinte   Contribuinte @relation(fields: [contribuinteId], references: [id])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+// Modelo de Nota Fiscal (mantido como está)
+model NotaFiscal {
+  id               Int              @id @default(autoincrement())
+  numero           String
+  serie            String
+  dataEmissao      DateTime
+  tipo             TipoNotaFiscal
+  status           StatusNotaFiscal @default(EMITIDA)
+  naturezaOperacao NaturezaOperacao
+  valorTotal       Float            @default(0.0)
+  chaveAcesso      String?
+  discriminacao    String
+  issRetido        Boolean          @default(false)
+  pisRetido        Boolean          @default(false)
+  cofinsRetido     Boolean          @default(false)
+  inssRetido       Boolean          @default(false)
+  irRetido         Boolean          @default(false)
+  csllRetido       Boolean          @default(false)
+  contribuinteId   Int
+  contribuinte     Contribuinte     @relation(fields: [contribuinteId], references: [id])
+  tomadorId        Int
+  tomador          Tomador          @relation(fields: [tomadorId], references: [id])
+  servicos         Servico[]
+  nfseDetalhes     NfseDetalhes?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+}
+
+enum NaturezaOperacao {
+  TRIBUTACAO_MUNICIPIO
+  TRIBUTACAO_FORA_MUNICIPIO
+  ISENCAO
+  IMUNIDADE
+  NAO_INCIDENCIA
+  EXPORTACAO
+}
+
+enum TipoNotaFiscal {
+  SERVICO
+  PRODUTO
+  COMPRA
+}
+
+enum StatusNotaFiscal {
+  EMITIDA
+  CANCELADA
+  PROCESSANDO
+}
+
+model Tomador {
+  id             Int          @id @default(autoincrement())
+  cpf_cnpj       String       @unique @map("cpf_cnpj")
+  razao_social   String       @map("razao_social")
+  nome           String?
+  tipo_pessoa    TipoPessoa   @default(JURIDICA) @map("tipo_pessoa")
+  endereco       String?
+  numero         String?
+  bairro         String?
+  codigoIbge     String?      @map("codigo_ibge") // Novo campo para armazenar o código IBGE
+  cidade         String? // Nome do município (ex.: "São Paulo")
+  estado         String? // Nome do estado (ex.: "São Paulo")
+  cep            String?
+  uf             String? // UF (ex.: "SP")
+  telefone       String?
+  email          String?
+  notasFiscais   NotaFiscal[]
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  contribuinteId Int          @map("contribuinte_id")
+  contribuinte   Contribuinte @relation(fields: [contribuinteId], references: [id])
+}
+
+enum TipoPessoa {
+  FISICA
+  JURIDICA
+}
+
+model NfseDetalhes {
+  id                Int        @id @default(autoincrement())
+  codigoVerificacao String?    @map("codigo_verificacao")
+  xml               String?
+  notaFiscal        NotaFiscal @relation(fields: [notaFiscalId], references: [id])
+  notaFiscalId      Int        @unique @map("nota_fiscal_id")
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
+}
+
+// Modelo de Impostos do Serviço (mantido como está)
+model ImpostosServico {
+  id           Int      @id @default(autoincrement())
+  servicoId    Int      @unique @map("servico_id")
+  servico      Servico  @relation(fields: [servicoId], references: [id])
+  valorIss     Float    @default(0.0) @map("valor_iss")
+  valorPis     Float    @default(0.0) @map("valor_pis")
+  valorCofins  Float    @default(0.0) @map("valor_cofins")
+  valorInss    Float    @default(0.0) @map("valor_inss")
+  valorIr      Float    @default(0.0) @map("valor_ir")
+  valorCsll    Float    @default(0.0) @map("valor_csll")
+  valorLiquido Float    @default(0.0) @map("valor_liquido")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+}
+
+// Modelo de Serviço (mantido como está)
+model Servico {
+  id                        Int                  @id @default(autoincrement())
+  servicoPorMunicipioId     Int?                 @map("servico_por_municipio_id")
+  servicoPorMunicipio       ServicoPorMunicipio? @relation(fields: [servicoPorMunicipioId], references: [id])
+  codigo                    String
+  discriminacao             String
+  valor                     Float
+  codigoTributacaoMunicipio String?              @map("codigo_tributacao_municipio")
+  aliquota                  Float?
+  valorDeducoes             Float?               @default(0.0) @map("valor_deducoes")
+  notaFiscalId              Int                  @map("nota_fiscal_id")
+  notaFiscal                NotaFiscal           @relation(fields: [notaFiscalId], references: [id])
+  impostos                  ImpostosServico?     @relation()
+  createdAt                 DateTime             @default(now()) @map("created_at")
+  updatedAt                 DateTime             @updatedAt @map("updated_at")
+}
+
+// Nova tabela para a lista nacional de serviços
+model ServicoNacional {
+  id        Int      @id @default(autoincrement())
+  codigo    String   @unique // Ex.: "1.01"
+  descricao String // Ex.: "Análise e Desenvolvimento de Sistemas"
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+}
+
+// Tabela ajustada para serviços por município
+model ServicoPorMunicipio {
+  id              Int       @id @default(autoincrement())
+  municipioId     Int       @map("municipio_id")
+  codigoServico   String    @map("codigo_servico") // Ex.: "1.01"
+  descricao       String // Ex.: "Análise e Desenvolvimento de Sistemas"
+  aliquota        Float // Ex.: 3.00
+  dataAtualizacao DateTime  @default(now()) @map("data_atualizacao")
+  isNacional      Boolean   @default(true) // Indica se o serviço é da lista nacional
+  municipio       Municipio @relation(fields: [municipioId], references: [id])
+  servicos        Servico[] // Serviços associados a notas fiscais
+
+  @@unique([municipioId, codigoServico])
+  @@index([municipioId])
+}
+
+model AlertaFaturamento {
+  id             Int          @id @default(autoincrement())
+  contribuinteId Int
+  mensagem       String
+  faturamento    String
+  dataAlerta     DateTime     @default(now())
+  lido           Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  contribuinte   Contribuinte @relation(fields: [contribuinteId], references: [id])
+}
+
+model FaturamentoAnual {
+  id             Int      @id @default(autoincrement())
+  contribuinteId Int
+  ano            Int
+  faturamento    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  contribuinte Contribuinte @relation(fields: [contribuinteId], references: [id], onDelete: Cascade)
+
+  @@index([contribuinteId, ano])
+}
+
+// Nova tabela para notificações
+model Notificacao {
+  id              Int             @id @default(autoincrement())
+  contribuinteId  Int
+  tipo            TipoNotificacao
+  mensagem        String
+  lida            Boolean         @default(false)
+  dataNotificacao DateTime        @default(now())
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  contribuinte    Contribuinte    @relation(fields: [contribuinteId], references: [id])
+}
+
+enum TipoNotificacao {
+  FATURAMENTO
+  VENCIMENTO_DAS
+  ANIVERSARIO
+  MENSALIDADE
+  NOTA_EMITIDA
+  NOTA_CANCELADA
+  GERAL
+}
+
+model FaturamentoHistorico {
+  id                  Int      @id @default(autoincrement())
+  contribuinteId      Int
+  tipo                String // Ex.: "ADICAO", "CANCELAMENTO"
+  valor               Float // Valor que foi adicionado ou subtraído
+  faturamentoAnterior String // Faturamento antes da alteração
+  faturamentoNovo     String // Faturamento após a alteração
+  descricao           String // Descrição da alteração (ex.: "Cancelamento da nota fiscal com chave de acesso...")
+  dataAlteracao       DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  contribuinte Contribuinte @relation(fields: [contribuinteId], references: [id])
+}
