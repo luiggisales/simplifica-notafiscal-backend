@@ -1,16 +1,26 @@
 # Etapa 1: Build
-FROM node:18-alpine AS builder
+FROM node:23-slim AS builder
 
 WORKDIR /app
 
 # Instalar o pnpm
 RUN npm install -g pnpm
 
-# Copiar arquivos de dependências
-COPY package.json pnpm-lock.yaml ./
+# Instalar OpenSSL e pacotes necessários para o Prisma
+RUN apt-get update && apt-get install -y \
+  openssl \
+  libssl-dev \
+  && rm -rf /var/lib/apt/lists/*
 
-# Instalar dependências
-RUN pnpm install --frozen-lockfile
+# Copiar apenas os arquivos de dependências primeiro
+COPY package.json pnpm-lock.yaml ./
+COPY prisma ./prisma
+
+# Instalar dependências, incluindo devDependencies
+RUN pnpm install --frozen-lockfile --dev
+
+# Gerar o Prisma Client
+RUN npx prisma generate
 
 # Copiar o restante do código
 COPY . .
@@ -19,15 +29,22 @@ COPY . .
 RUN pnpm run build
 
 # Etapa 2: Produção
-FROM node:18-alpine
+FROM node:23-slim
 
 WORKDIR /app
 
 # Instalar o pnpm na imagem de produção
 RUN npm install -g pnpm
 
+# Instalar OpenSSL e pacotes necessários para o Prisma na imagem de produção
+RUN apt-get update && apt-get install -y \
+  openssl \
+  libssl-dev \
+  && rm -rf /var/lib/apt/lists/*
+
 # Copiar apenas as dependências de produção
 COPY --from=builder /app/package.json /app/pnpm-lock.yaml ./
+COPY --from=builder /app/prisma ./prisma
 RUN pnpm install --production --frozen-lockfile
 
 # Copiar os arquivos buildados
