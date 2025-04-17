@@ -65,7 +65,7 @@ services:
     ports:
       - "80:80"
     depends_on:
-      - frontend
+      - nextjs
       - backend
     networks:
       - backend_simplifica_network
