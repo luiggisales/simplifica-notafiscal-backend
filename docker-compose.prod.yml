@@ -16,6 +16,12 @@ services:
       - mailpit
     networks:
       - backend_simplifica_network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'  # Limita o uso da vCPU (50% de 1 vCPU)
+        reservations:
+          cpus: '0.25'  # Garante pelo menos 0.25 vCPU (25%) de reserva para o container
 
   redis:
     image: redis:latest
