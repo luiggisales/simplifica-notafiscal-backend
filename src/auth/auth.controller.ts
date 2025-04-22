@@ -2,9 +2,14 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
+  Param,
+  ParseIntPipe,
   Post,
+  Query,
+  Render,
   Req,
   Res,
   UnauthorizedException,
@@ -121,5 +126,34 @@ export class AuthController {
       deviceId,
       refreshToken,
     };
+  }
+
+  @Get('confirm-email')
+  @Render('email-confirmado')
+  @IsPublic()
+  async confirmEmail(@Query('token') token: string) {
+    if (!token) {
+      throw new BadRequestException('Token de verificação não fornecido');
+    }
+
+    return await this.authService.confirmEmail(token);
+  }
+
+  @Delete('delete-account')
+  @UseGuards(JwtAuthGuard)
+  async deleteAccount(@Req() request, @Res({ passthrough: true }) res) {
+    const userId = request?.user?.id;
+    if (!userId) {
+      throw new UnauthorizedException('Usuário não autenticado');
+    }
+
+    return await this.authService.softDeleteUser(userId, res);
+  }
+
+  @Post('recover-account/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN)
+  async recoverAccount(@Param('id', ParseIntPipe) id: number) {
+    return await this.authService.recoverUser(id);
   }
 }

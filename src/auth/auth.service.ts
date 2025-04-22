@@ -7,6 +7,7 @@ import {
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Contribuinte } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
@@ -23,6 +24,7 @@ export class AuthService {
     private readonly usuarioService: UsuarioService,
     private readonly prisma: PrismaService,
     private readonly uploadService: UploadService,
+    private readonly configService: ConfigService,
   ) {}
 
   async login(
@@ -40,6 +42,13 @@ export class AuthService {
 
     if (!usuario) {
       throw new BadRequestException('Credenciais inválidas');
+    }
+
+    // Verifica se o e-mail do usuário foi verificado
+    if (!usuario.emailVerified) {
+      throw new BadRequestException(
+        'E-mail não verificado. Por favor, confirme seu e-mail antes de fazer login.',
+      );
     }
 
     const existingToken = await this.prisma.refreshToken.findFirst({
@@ -506,5 +515,60 @@ export class AuthService {
         'Erro ao buscar o deviceId para o refresh token',
       );
     }
+  }
+
+  async confirmEmail(token: string) {
+    try {
+      const usuario = await this.usuarioService.verifyEmailToken(token);
+      return {
+        success: true,
+        nome: usuario.email.split('@')[0],
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'), // Adiciona o FRONTEND_URL
+      };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.message || 'Erro ao confirmar o e-mail',
+      };
+    }
+  }
+
+  async softDeleteUser(userId: number, @Res({ passthrough: true }) res) {
+    res.clearCookie(process.env.COOKIE_REFRESH_TOKEN as string, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/',
+      signed: true,
+    });
+
+    res.clearCookie(process.env.COOKIE_DEVICE_ID as string, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/',
+      signed: true,
+    });
+
+    await this.usuarioService.softDeleteUser(userId);
+
+    return {
+      status: HttpStatus.OK,
+      message:
+        'Conta desativada com sucesso. Você pode reativá-la a qualquer momento.',
+    };
+  }
+
+  async recoverUser(userId: number) {
+    const usuario = await this.usuarioService.recoverUser(userId);
+
+    return {
+      status: 200,
+      message: 'Conta recuperada com sucesso.',
+      data: {
+        id: usuario.id,
+        email: usuario.email,
+      },
+    };
   }
 }

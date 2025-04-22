@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AlertaFaturamento, Prisma, Role, Usuario } from '@prisma/client';
 import Redis from 'ioredis';
 import { EmailQueueService } from 'src/email-queue/email-queue.service';
@@ -32,6 +33,7 @@ export class NFSeService {
     private readonly notafiscalUtilsService: NotaFiscalUtilsService,
     private readonly emailQueueService: EmailQueueService,
     private readonly notificacaoService: NotificacaoService,
+    private readonly configService: ConfigService,
     @InjectRedis() private readonly redis: Redis,
   ) {}
 
@@ -466,6 +468,7 @@ export class NFSeService {
             novoFaturamento: novoFaturamento.toFixed(2),
             dataEmissao: notaFiscal.dataEmissao.toISOString().split('T')[0],
             tomadorNome: tomador.nome,
+            frontendUrl: this.configService.get<string>('FRONTEND_URL'),
           },
         });
       }
