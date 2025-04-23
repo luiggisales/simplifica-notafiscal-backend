@@ -25,7 +25,7 @@ interface ServicoFortalezaCSV {
 async function seedServicoPorMunicipioFortaleza() {
   // Busca o município de Fortaleza
   const municipio = await prisma.municipio.findUnique({
-    where: { codigoIbge: '2304409' }, // Código IBGE de Fortaleza
+    where: { codigoIbge: '2304400' }, // Código IBGE de Fortaleza
   });
 
   if (!municipio) {

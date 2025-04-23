@@ -25,7 +25,7 @@ interface ServicoCaucaiaCSV {
 async function seedServicoPorMunicipioCaucaia() {
   // Busca o município de Caucaia
   const municipio = await prisma.municipio.findUnique({
-    where: { codigoIbge: '2303708' }, // Código IBGE de Caucaia
+    where: { codigoIbge: '2303709' }, // Código IBGE de Caucaia
   });
 
   if (!municipio) {
