@@ -26,7 +26,12 @@ export class UploadService {
     contribuinteId: number,
   ): Promise<string> {
     // Validar o formato do arquivo
-    const allowedFormats = ['image/png', 'image/jpeg', 'image/svg+xml'];
+    const allowedFormats = [
+      'image/png',
+      'image/jpeg',
+      'image/svg+xml',
+      'image/webp',
+    ];
     if (!allowedFormats.includes(file.mimetype)) {
       throw new BadRequestException(
         'Formato de arquivo inválido. Use PNG, JPG ou SVG.',
