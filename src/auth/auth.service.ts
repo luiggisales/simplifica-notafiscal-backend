@@ -7,13 +7,16 @@ import {
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Contribuinte } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { UsuarioService } from 'src/models/usuario/usuario.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { UploadService } from 'src/upload/upload.service';
+import { v4 as uuidv4 } from 'uuid';
 import { LoginRequestBody } from './dto/login.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 
 @Injectable()
@@ -23,6 +26,7 @@ export class AuthService {
     private readonly usuarioService: UsuarioService,
     private readonly prisma: PrismaService,
     private readonly uploadService: UploadService,
+    private readonly configService: ConfigService,
   ) {}
 
   async login(
@@ -40,6 +44,13 @@ export class AuthService {
 
     if (!usuario) {
       throw new BadRequestException('Credenciais inválidas');
+    }
+
+    // Verifica se o e-mail do usuário foi verificado
+    if (!usuario.emailVerified) {
+      throw new BadRequestException(
+        'E-mail não verificado. Por favor, confirme seu e-mail antes de fazer login.',
+      );
     }
 
     const existingToken = await this.prisma.refreshToken.findFirst({
@@ -506,5 +517,211 @@ export class AuthService {
         'Erro ao buscar o deviceId para o refresh token',
       );
     }
+  }
+
+  async confirmEmail(token: string) {
+    try {
+      const usuario = await this.usuarioService.verifyEmailToken(token);
+      return {
+        success: true,
+        nome: usuario.email.split('@')[0],
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'), // Adiciona o FRONTEND_URL
+      };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.message || 'Erro ao confirmar o e-mail',
+      };
+    }
+  }
+
+  async softDeleteUser(userId: number, @Res({ passthrough: true }) res) {
+    res.clearCookie(process.env.COOKIE_REFRESH_TOKEN as string, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/',
+      signed: true,
+    });
+
+    res.clearCookie(process.env.COOKIE_DEVICE_ID as string, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/',
+      signed: true,
+    });
+
+    await this.usuarioService.softDeleteUser(userId);
+
+    return {
+      status: HttpStatus.OK,
+      message:
+        'Conta desativada com sucesso. Você pode reativá-la a qualquer momento.',
+    };
+  }
+
+  async recoverUser(userId: number) {
+    const usuario = await this.usuarioService.recoverUser(userId);
+
+    return {
+      status: 200,
+      message: 'Conta recuperada com sucesso.',
+      data: {
+        id: usuario.id,
+        email: usuario.email,
+      },
+    };
+  }
+
+  async renderResetPassword(token: string, success?: string) {
+    // Se success=true, não precisamos validar o token, apenas mostrar a mensagem de sucesso
+    if (success === 'true') {
+      return {
+        success: true,
+        message: 'Senha redefinida com sucesso.',
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+      };
+    }
+
+    // Caso contrário, validar o token
+    if (!token) {
+      return {
+        error: true,
+        message: 'Token de recuperação não fornecido.',
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+      };
+    }
+
+    const usuario = await this.prisma.usuario.findFirst({
+      where: {
+        resetPasswordToken: token,
+      },
+    });
+
+    if (!usuario) {
+      return {
+        error: true,
+        message: 'Token inválido.',
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+      };
+    }
+
+    if (
+      !usuario.resetPasswordExpires ||
+      usuario.resetPasswordExpires < new Date()
+    ) {
+      return {
+        error: true,
+        message: 'Token expirado.',
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+      };
+    }
+
+    return {
+      token,
+      frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+    };
+  }
+
+  // Novo método para iniciar o processo de recuperação de senha
+  async initiatePasswordReset(cpfCnpj: string) {
+    const usuario = await this.usuarioService.findByCpfOrCnpj(cpfCnpj);
+    if (!usuario || !usuario.email) {
+      throw new BadRequestException('CPF/CNPJ não encontrado.');
+    }
+
+    // Gerar um token de recuperação de senha
+    const resetToken = uuidv4();
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // Expira em 1 hora
+
+    // Armazenar o token e a expiração no banco
+    await this.prisma.usuario.update({
+      where: { email: usuario.email },
+      data: {
+        resetPasswordToken: resetToken,
+        resetPasswordExpires: expiresAt,
+      },
+    });
+
+    // Enviar o e-mail de recuperação
+    const resetLink = `${this.configService.get<string>('BACKEND_URL')}auth/reset-password?token=${resetToken}`;
+    await this.usuarioService.sendPasswordResetEmail(usuario.email, resetLink);
+
+    // Mascarar o e-mail para retorno ao frontend
+    const maskedEmail = this.maskEmail(usuario.email);
+
+    return {
+      status: HttpStatus.OK,
+      message: `Um e-mail de recuperação foi enviado para ${maskedEmail}.`,
+    };
+  }
+
+  // Novo método para redefinir a senha
+  async resetPassword(dto: ResetPasswordDto) {
+    const { novaSenha, confirmacaoNovaSenha, token } = dto;
+
+    // Validar o token
+    const usuario = await this.prisma.usuario.findFirst({
+      where: {
+        resetPasswordToken: token,
+      },
+    });
+
+    if (!usuario) {
+      throw new BadRequestException('Token inválido ou expirado.');
+    }
+
+    // Verificar expiração
+    if (
+      !usuario.resetPasswordExpires ||
+      usuario.resetPasswordExpires < new Date()
+    ) {
+      throw new BadRequestException('Token expirado.');
+    }
+
+    // Validar as senhas
+    if (novaSenha !== confirmacaoNovaSenha) {
+      throw new BadRequestException('As senhas não coincidem.');
+    }
+
+    // Criptografar a nova senha
+    const hashedPassword = await bcrypt.hash(novaSenha, 10);
+
+    // Atualizar a senha e limpar o token
+    await this.prisma.usuario.update({
+      where: { id: usuario.id },
+      data: {
+        senha: hashedPassword,
+        resetPasswordToken: null,
+        resetPasswordExpires: null,
+      },
+    });
+
+    return {
+      status: HttpStatus.OK,
+      message: 'Senha redefinida com sucesso.',
+    };
+  }
+
+  // Método para mascarar o e-mail
+  private maskEmail(email: string): string {
+    const [localPart, domain] = email.split('@');
+    const [domainName, domainExt] = domain.split('.');
+
+    const maskPart = (str: string, visibleChars: number) => {
+      if (str.length <= visibleChars * 2) {
+        return str;
+      }
+      const start = str.substring(0, visibleChars);
+      const end = str.substring(str.length - visibleChars);
+      const masked = start + 'x'.repeat(str.length - visibleChars * 2) + end;
+      return masked;
+    };
+
+    const maskedLocalPart = maskPart(localPart, 2);
+    const maskedDomainName = maskPart(domainName, 2);
+
+    return `${maskedLocalPart}@${maskedDomainName}.${domainExt}`;
   }
 }

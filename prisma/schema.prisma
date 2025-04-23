@@ -19,6 +19,13 @@ model Usuario {
   contribuinteId                 Int?           @unique
   refresh_token                  String?
   RefreshToken                   RefreshToken[]
+  emailVerified                  Boolean        @default(false) // Novo campo pra indicar se o e-mail foi verificado
+  emailVerificationToken         String? // Novo campo pra armazenar o token de verificação
+  resetPasswordToken             String? // Novo campo para o token de recuperação de senha
+  resetPasswordExpires           DateTime? // Novo campo para a expiração do token
+  createdAt                      DateTime       @default(now())
+  updatedAt                      DateTime       @updatedAt
+  deletedAt                      DateTime? // Campo opcional pra soft delete
 }
 
 enum Role {

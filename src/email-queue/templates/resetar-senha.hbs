@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Redefinir Senha - Simplifica Nota Fiscal</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f4f4f4;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    .container {
+      background-color: #ffffff;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+      padding: 20px;
+      width: 100%;
+      max-width: 400px;
+      text-align: center;
+    }
+    h1 {
+      color: #333333;
+      font-size: 24px;
+      margin-bottom: 20px;
+    }
+    .error {
+      color: #ff0000;
+      font-size: 14px;
+      margin-bottom: 20px;
+    }
+    .success {
+      color: #28a745;
+      font-size: 14px;
+      margin-bottom: 20px;
+    }
+    label {
+      display: block;
+      text-align: left;
+      color: #666666;
+      font-size: 14px;
+      margin-bottom: 5px;
+    }
+    input {
+      width: 100%;
+      padding: 10px;
+      margin-bottom: 15px;
+      border: 1px solid #cccccc;
+      border-radius: 5px;
+      font-size: 14px;
+    }
+    button {
+      background-color: #007bff;
+      color: #ffffff;
+      padding: 10px 20px;
+      border: none;
+      border-radius: 5px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: #0056b3;
+    }
+    a {
+      color: #007bff;
+      text-decoration: none;
+      font-size: 14px;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <img src="{{frontendUrl}}/simplifica-nota-fiscal.png" alt="Simplifica Nota Fiscal" style="width: 150px; margin-bottom: 20px;" />
+    <h1>Redefinir Senha</h1>
+
+    {{#if success}}
+      <p class="success">{{message}}</p>
+      <a href="{{frontendUrl}}/login">Voltar para o Login</a>
+    {{else}}
+      {{#if error}}
+        <p class="error">{{message}}</p>
+        <a href="{{frontendUrl}}/login">Voltar para o Login</a>
+      {{else}}
+        <form action="/auth/reset-password" method="POST">
+          <input type="hidden" name="token" value="{{token}}" />
+          <label for="novaSenha">Nova Senha</label>
+          <input type="password" id="novaSenha" name="novaSenha" placeholder="Digite sua nova senha" required minlength="8" />
+          <label for="confirmacaoNovaSenha">Confirmar Nova Senha</label>
+          <input type="password" id="confirmacaoNovaSenha" name="confirmacaoNovaSenha" placeholder="Confirme sua nova senha" required minlength="8" />
+          <button type="submit">Redefinir Senha</button>
+        </form>
+      {{/if}}
+    {{/if}}
+  </div>
+</body>
+</html>

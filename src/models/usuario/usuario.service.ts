@@ -5,51 +5,84 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Role } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { EmailQueueService } from 'src/email-queue/email-queue.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { v4 as uuidv4 } from 'uuid';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
 import { UpdateSenhaDto } from './dto/update-senha.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 
 @Injectable()
 export class UsuarioService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly emailQueueService: EmailQueueService,
+    private readonly configService: ConfigService,
+  ) {}
 
   async create(createUsuarioDto: CreateUsuarioDto) {
+    // Valida se o email e confirmacao_email são diferentes
+    if (createUsuarioDto.email !== createUsuarioDto.confirmacao_email) {
+      throw new BadRequestException('Os emails devem ser iguais');
+    }
     // Valida se a senha e confirmacao_senha são diferentes
     if (createUsuarioDto.senha !== createUsuarioDto.confirmacao_senha) {
       throw new BadRequestException('As senhas devem ser iguais');
     }
 
-    // Verificar se o email ja existe
-    const emailExists = await this.prisma.usuario.findUnique({
+    // Verificar se o email já existe (ignorando usuários deletados)
+    const emailExists = await this.prisma.usuario.findFirst({
       where: {
         email: createUsuarioDto.email,
+        deletedAt: null,
       },
     });
 
     if (emailExists) {
-      throw new UnauthorizedException('Email ja cadastrado');
+      throw new UnauthorizedException('Email já cadastrado');
     }
 
-    const hashedPassword = await bcrypt.hash(createUsuarioDto.senha, 10);
+    return await this.prisma.$transaction(async (tx) => {
+      // Gerar um token de verificação único
+      const verificationToken = uuidv4();
 
-    const usuario = await this.prisma.usuario.create({
-      data: {
-        email: createUsuarioDto.email,
-        senha: hashedPassword,
-        role: 'CONTRIBUINTE',
-      },
+      const hashedPassword = await bcrypt.hash(createUsuarioDto.senha, 10);
+
+      if (verificationToken && hashedPassword) {
+        const usuario = await tx.usuario.create({
+          data: {
+            email: createUsuarioDto.email,
+            senha: hashedPassword,
+            role: 'CONTRIBUINTE',
+            emailVerificationToken: verificationToken, // Armazena o token de verificação
+            emailVerified: false, // E-mail não verificado por padrão
+          },
+        });
+
+        // Enviar o e-mail de confirmação
+        await this.emailQueueService.addEmailJob({
+          to: createUsuarioDto.email,
+          subject: 'Confirme seu e-mail - Simplifica Nota Fiscal',
+          template: 'email-verificacao',
+          context: {
+            nome: createUsuarioDto.email.split('@')[0], // Usa a parte antes do @ como nome
+            confirmationLink: `http://localhost:3000/auth/confirm-email?token=${verificationToken}`,
+          },
+        });
+
+        return {
+          status: HttpStatus.CREATED,
+          message:
+            'Usuário criado com sucesso! Um e-mail de confirmação foi enviado.',
+          data: {
+            usuario,
+          },
+        };
+      }
     });
-
-    return {
-      status: HttpStatus.CREATED,
-      message: 'Usuário criado com sucesso!',
-      data: {
-        usuario,
-      },
-    };
   }
 
   findAll() {
@@ -185,5 +218,100 @@ export class UsuarioService {
       status: HttpStatus.OK,
       message: 'Senha atualizada com sucesso!',
     };
+  }
+
+  async verifyEmailToken(token: string) {
+    const usuario = await this.prisma.usuario.findFirst({
+      where: { emailVerificationToken: token },
+    });
+
+    if (!usuario || usuario.deletedAt) {
+      throw new BadRequestException(
+        'Token de verificação inválido ou usuário deletado',
+      );
+    }
+
+    if (usuario.emailVerified) {
+      throw new BadRequestException('E-mail já foi verificado');
+    }
+
+    await this.prisma.usuario.update({
+      where: { id: usuario.id },
+      data: {
+        emailVerified: true,
+        emailVerificationToken: null,
+      },
+    });
+
+    return usuario;
+  }
+
+  async softDeleteUser(id: number) {
+    const usuario = await this.findOne(id);
+    if (!usuario) {
+      throw new BadRequestException(
+        'Usuário não encontrado ou já foi deletado',
+      );
+    }
+
+    return this.prisma.usuario.update({
+      where: { id },
+      data: {
+        deletedAt: new Date(),
+        refresh_token: null,
+      },
+    });
+  }
+
+  async recoverUser(id: number) {
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { id },
+    });
+
+    if (!usuario) {
+      throw new BadRequestException('Usuário não encontrado');
+    }
+
+    if (!usuario.deletedAt) {
+      throw new BadRequestException('Usuário não está deletado');
+    }
+
+    return this.prisma.usuario.update({
+      where: { id },
+      data: {
+        deletedAt: null,
+      },
+    });
+  }
+
+  async findByCpfOrCnpj(cpfCnpj: string) {
+    return await this.prisma.usuario.findFirst({
+      select: {
+        email: true,
+      },
+      where: {
+        OR: [
+          {
+            contribuinte: {
+              cnpj_cpf: cpfCnpj,
+            },
+          },
+        ],
+      },
+    });
+  }
+
+  // Novo método para enviar o e-mail de recuperação de senha
+  async sendPasswordResetEmail(email: string, resetLink: string) {
+    await this.emailQueueService.addEmailJob({
+      to: email,
+      subject: 'Recuperação de Senha - Simplifica Nota Fiscal',
+      template: 'resetar-senha-email',
+      context: {
+        nome: email.split('@')[0],
+        resetLink,
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+      },
+    });
   }
 }

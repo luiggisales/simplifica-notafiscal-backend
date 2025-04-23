@@ -1,10 +1,16 @@
+/* eslint-disable @typescript-eslint/no-unsafe-return */
 import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
+  Param,
+  ParseIntPipe,
   Post,
+  Query,
+  Render,
   Req,
   Res,
   UnauthorizedException,
@@ -16,7 +22,9 @@ import { Request } from 'express';
 import { AuthService } from './auth.service';
 import { IsPublic } from './decorators/is-public.decorator';
 import { RoleDecorator } from './decorators/role.decorator';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginRequestBody } from './dto/login.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtAuthGuard } from './guards/jwt.guard';
 import { RefreshTokenGuard } from './guards/refresh-token.guard';
 import { RolesGuard } from './guards/role.guard';
@@ -121,5 +129,70 @@ export class AuthController {
       deviceId,
       refreshToken,
     };
+  }
+
+  @Get('confirm-email')
+  @Render('email-confirmado')
+  @IsPublic()
+  async confirmEmail(@Query('token') token: string) {
+    if (!token) {
+      throw new BadRequestException('Token de verificação não fornecido');
+    }
+
+    return await this.authService.confirmEmail(token);
+  }
+
+  @Delete('delete-account')
+  @UseGuards(JwtAuthGuard)
+  async deleteAccount(@Req() request, @Res({ passthrough: true }) res) {
+    const userId = request?.user?.id;
+    if (!userId) {
+      throw new UnauthorizedException('Usuário não autenticado');
+    }
+
+    return await this.authService.softDeleteUser(userId, res);
+  }
+
+  @Post('recover-account/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.ADMIN)
+  async recoverAccount(@Param('id', ParseIntPipe) id: number) {
+    return await this.authService.recoverUser(id);
+  }
+
+  // Novo endpoint para iniciar a recuperação de senha
+  @Post('forgot-password')
+  @IsPublic()
+  async forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto) {
+    return await this.authService.initiatePasswordReset(
+      forgotPasswordDto.cpfCnpj,
+    );
+  }
+
+  // Novo endpoint para renderizar o formulário de redefinição de senha
+  @Get('reset-password')
+  @Render('resetar-senha')
+  @IsPublic()
+  async renderResetPassword(
+    @Query('token') token: string,
+    @Query('success') success: string,
+  ) {
+    return await this.authService.renderResetPassword(token, success);
+  }
+
+  // Novo endpoint para processar a redefinição de senha
+  @Post('reset-password')
+  @IsPublic()
+  async resetPassword(@Body() resetPasswordDto: ResetPasswordDto, @Res() res) {
+    try {
+      await this.authService.resetPassword(resetPasswordDto);
+      return res.redirect(
+        `/auth/reset-password?token=${resetPasswordDto.token}&success=true`,
+      );
+    } catch (error) {
+      return res.redirect(
+        `/auth/reset-password?token=${resetPasswordDto.token}&error=${encodeURIComponent(error.message)}`,
+      );
+    }
   }
 }
