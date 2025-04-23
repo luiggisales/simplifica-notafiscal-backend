@@ -5,6 +5,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Role } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { EmailQueueService } from 'src/email-queue/email-queue.service';
@@ -19,6 +20,7 @@ export class UsuarioService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly emailQueueService: EmailQueueService,
+    private readonly configService: ConfigService,
   ) {}
 
   async create(createUsuarioDto: CreateUsuarioDto) {
@@ -278,6 +280,37 @@ export class UsuarioService {
       where: { id },
       data: {
         deletedAt: null,
+      },
+    });
+  }
+
+  async findByCpfOrCnpj(cpfCnpj: string) {
+    return await this.prisma.usuario.findFirst({
+      select: {
+        email: true,
+      },
+      where: {
+        OR: [
+          {
+            contribuinte: {
+              cnpj_cpf: cpfCnpj,
+            },
+          },
+        ],
+      },
+    });
+  }
+
+  // Novo método para enviar o e-mail de recuperação de senha
+  async sendPasswordResetEmail(email: string, resetLink: string) {
+    await this.emailQueueService.addEmailJob({
+      to: email,
+      subject: 'Recuperação de Senha - Simplifica Nota Fiscal',
+      template: 'resetar-senha-email',
+      context: {
+        nome: email.split('@')[0],
+        resetLink,
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'),
       },
     });
   }

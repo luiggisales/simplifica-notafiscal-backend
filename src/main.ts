@@ -35,7 +35,9 @@ async function bootstrap() {
   );
 
   // Configura o diretório de assets estáticos
-  app.useStaticAssets(join(__dirname, '..', 'public'));
+  app.useStaticAssets(join(__dirname, '..', 'public'), {
+    prefix: '/public/',
+  });
 
   // Configura o diretório de views (templates)
   const isProduction = process.env.NODE_ENV === 'production';
