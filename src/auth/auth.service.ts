@@ -586,7 +586,6 @@ export class AuthService {
 
     // Caso contrário, validar o token
     if (!token) {
-      console.log('Token de recuperação não fornecido.');
       return {
         error: true,
         message: 'Token de recuperação não fornecido.',
@@ -594,7 +593,6 @@ export class AuthService {
       };
     }
 
-    console.log(`Buscando usuário com o token: ${token}`);
     const usuario = await this.prisma.usuario.findFirst({
       where: {
         resetPasswordToken: token,
@@ -602,7 +600,6 @@ export class AuthService {
     });
 
     if (!usuario) {
-      console.log('Nenhum usuário encontrado com o token fornecido.');
       return {
         error: true,
         message: 'Token inválido.',
@@ -610,14 +607,10 @@ export class AuthService {
       };
     }
 
-    console.log(
-      `Usuário encontrado: ${usuario.email}, Expiração: ${usuario.resetPasswordExpires}`,
-    );
     if (
       !usuario.resetPasswordExpires ||
       usuario.resetPasswordExpires < new Date()
     ) {
-      console.log('Token expirado.');
       return {
         error: true,
         message: 'Token expirado.',
@@ -660,8 +653,7 @@ export class AuthService {
 
     return {
       status: HttpStatus.OK,
-      message: 'Um e-mail de recuperação foi enviado.',
-      maskedEmail,
+      message: `Um e-mail de recuperação foi enviado para ${maskedEmail}.`,
     };
   }
 
