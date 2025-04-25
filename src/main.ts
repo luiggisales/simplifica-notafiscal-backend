@@ -17,6 +17,8 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT', 3000);
 
+  app.setGlobalPrefix('api');
+
   app.enableCors({
     origin: [
       process.env.FRONTEND_URL as string,
