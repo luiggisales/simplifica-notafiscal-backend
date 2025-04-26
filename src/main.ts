@@ -16,8 +16,6 @@ async function bootstrap() {
 
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT', 3000);
-  
-  app.setGlobalPrefix('api')
 
   app.setGlobalPrefix('api');
 
@@ -46,8 +44,8 @@ async function bootstrap() {
   // Configura o diretório de views (templates)
   const isProduction = process.env.NODE_ENV === 'production';
   const viewsDir = isProduction
-    ? join(__dirname, '..', 'src', 'email-queue', 'templates') // Em produção, usa dist/src/email-queue/templates
-    : join(__dirname, '..', '..', 'src', 'email-queue', 'templates'); // Em desenvolvimento, usa src/email-queue/templates
+    ? join(__dirname, 'email-queue', 'templates') // Em produção, usa dist/src/email-queue/templates
+    : join(__dirname, '..', 'email-queue', 'templates'); // Em desenvolvimento, usa src/email-queue/templates
 
   app.setBaseViewsDir(viewsDir);
 
@@ -56,7 +54,7 @@ async function bootstrap() {
     'hbs',
     expressHbs.engine({
       extname: '.hbs',
-      defaultLayout: false, // Desativa layouts padrão
+      defaultLayout: false,
     }),
   );
   app.setViewEngine('hbs');
