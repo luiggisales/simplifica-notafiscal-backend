@@ -69,7 +69,7 @@ export class UsuarioService {
           template: 'email-verificacao',
           context: {
             nome: createUsuarioDto.email.split('@')[0], // Usa a parte antes do @ como nome
-            confirmationLink: `http://localhost:3000/auth/confirm-email?token=${verificationToken}`,
+            confirmationLink: `${this.configService.get<string>('BACKEND_URL')}/auth/confirm-email?token=${verificationToken}`,
           },
         });
 

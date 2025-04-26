@@ -1,0 +1,31 @@
+# Dockerfile.dev
+FROM node:23-slim
+
+WORKDIR /app
+
+# Instalar pnpm
+RUN npm install -g pnpm
+
+# Instalar OpenSSL e outros pacotes necessários para o Prisma
+RUN apt-get update && apt-get install -y \
+  openssl \
+  libssl-dev \
+  && rm -rf /var/lib/apt/lists/*
+
+# Copiar arquivos de dependência
+COPY package.json pnpm-lock.yaml ./
+
+# Instalar TODAS as dependências (inclusive devDependencies)
+RUN pnpm install --frozen-lockfile --dev
+
+# Copiar os arquivos da aplicação
+COPY . .
+
+# Gerar Prisma Client
+RUN npx prisma generate
+
+# Expor a porta da aplicação
+EXPOSE 3000
+
+# Comando para rodar a aplicação com hot-reload
+CMD ["pnpm", "start", "dev"]

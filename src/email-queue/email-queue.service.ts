@@ -6,6 +6,7 @@ import { Queue } from 'bull';
 export class EmailQueueService {
   constructor(@InjectQueue('email-queue') private emailQueue: Queue) {}
 
+  // Adiciona um job na fila de e-mails
   async addEmailJob(emailData: {
     to: string;
     subject: string;

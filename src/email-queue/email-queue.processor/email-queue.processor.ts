@@ -1,14 +1,15 @@
-import { MailerService } from '@nestjs-modules/mailer';
 import { Process, Processor } from '@nestjs/bull';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bull';
+import { EmailService } from '../email.service';
 
 @Processor('email-queue')
 export class EmailQueueProcessor {
   private readonly logger = new Logger(EmailQueueProcessor.name);
 
-  constructor(private readonly mailerService: MailerService) {}
+  constructor(private readonly emailService: EmailService) {}
 
+  // Processa o job de envio de e-mail
   @Process('send-email')
   async handleSendEmail(
     job: Job<{
@@ -27,20 +28,23 @@ export class EmailQueueProcessor {
     );
 
     try {
-      const mailOptions: Record<string, any> = {
+      // Define as opções de e-mail
+      const mailOptions = {
         to,
         subject,
       };
 
+      // Adiciona o template e contexto se estiverem presentes
       if (template && context) {
-        mailOptions.template = template;
-        mailOptions.context = context;
+        mailOptions['template'] = template;
+        mailOptions['context'] = context;
       } else {
-        mailOptions.text = text;
-        mailOptions.html = html;
+        mailOptions['text'] = text;
+        mailOptions['html'] = html;
       }
 
-      await this.mailerService.sendMail(mailOptions);
+      // Envia o e-mail via EmailService
+      await this.emailService.sendEmail(mailOptions);
       this.logger.log(`E-mail enviado para ${to} - Job ID: ${job.id}`);
     } catch (error) {
       this.logger.error(
