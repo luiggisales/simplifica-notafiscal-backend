@@ -19,6 +19,8 @@ async function bootstrap() {
   
   app.setGlobalPrefix('api')
 
+  app.setGlobalPrefix('api');
+
   app.enableCors({
     origin: [
       process.env.FRONTEND_URL as string,
