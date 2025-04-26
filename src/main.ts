@@ -6,6 +6,7 @@ import * as cookieParser from 'cookie-parser';
 import * as dotenv from 'dotenv';
 import 'dotenv/config';
 import * as expressHbs from 'express-handlebars';
+import helmet from 'helmet';
 import { join } from 'path';
 import { AppModule } from './app.module';
 
@@ -16,6 +17,33 @@ async function bootstrap() {
 
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT', 3000);
+
+  // Adicionar cabeçalhos de segurança com helmet
+  app.use(helmet());
+
+  // Configurar HSTS (Strict-Transport-Security)
+  app.use(
+    helmet.hsts({
+      maxAge: 31536000, // 1 ano em segundos
+      includeSubDomains: true,
+      preload: true,
+    }),
+  );
+
+  // Configurar Content-Security-Policy
+  app.use(
+    helmet.contentSecurityPolicy({
+      directives: {
+        defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:'],
+      },
+    }),
+  );
+
+  // Configurar X-Frame-Options
+  app.use(helmet.frameguard({ action: 'deny' }));
 
   app.setGlobalPrefix('api');
 
