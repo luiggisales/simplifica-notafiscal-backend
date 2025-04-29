@@ -47,7 +47,7 @@ export class EmailService {
     // Em desenvolvimento, os templates estão em src/email-queue/templates
     const templateDir = isProduction
       ? path.join(__dirname, 'templates') // __dirname aponta para dist/src/email-queue, então subimos e ajustamos
-      : path.join(__dirname, '..', '..', 'email-queue', 'templates'); // Em desenvolvimento, ajustamos para src/email-queue/templates
+      : path.join(__dirname, '..', 'email-queue', 'templates'); // Em desenvolvimento, ajustamos para src/email-queue/templates
     const templatePath = path.join(templateDir, `${templateName}.hbs`);
 
     this.logger.debug(`Procurando template em: ${templatePath}`);

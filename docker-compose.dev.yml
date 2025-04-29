@@ -11,6 +11,8 @@ services:
       - "3000:3000"
     env_file:
       - .env
+    environment:
+    - NODE_ENV=development
     networks:
       - backend_simplifica_network
 
