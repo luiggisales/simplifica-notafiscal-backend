@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import { Injectable, Logger } from '@nestjs/common';
-import * as formData from 'form-data'; // Para enviar via Mailgun
+import { ConfigService } from '@nestjs/config';
+import * as formData from 'form-data';
 import * as fs from 'fs';
 import * as handlebars from 'handlebars';
-import Mailgun from 'mailgun.js'; // Importando Mailgun.js
-import * as nodemailer from 'nodemailer'; // Importando Nodemailer para desenvolvimento (Mailpit)
+import Mailgun from 'mailgun.js';
+import * as nodemailer from 'nodemailer';
 import { Transporter } from 'nodemailer';
 import * as path from 'path';
 
@@ -14,46 +15,43 @@ export class EmailService {
   private mgClient: any;
   private smtpTransporter: Transporter;
 
-  constructor() {
-    const isProduction = process.env.NODE_ENV === 'production';
+  constructor(private readonly configService: ConfigService) {
+    const isProduction =
+      this.configService.get<string>('NODE_ENV') === 'production';
 
     if (isProduction) {
-      // Configuração Mailgun
-      const mailgun = new Mailgun(formData as any); // Usando o formData
-      this.mgClient = mailgun.client({
+      const mailgunInstance = new Mailgun(formData as any);
+      this.mgClient = mailgunInstance.client({
         username: 'api',
-        key: process.env.MAILGUN_API_KEY as string,
+        key: this.configService.get<string>('MAILGUN_API_KEY') as string,
       });
     } else {
-      // Configuração Mailpit (usando Nodemailer)
       this.smtpTransporter = nodemailer.createTransport({
-        host: process.env.MAIL_HOST || 'localhost', // Mailpit geralmente roda no localhost
-        port: Number(process.env.MAIL_PORT || 1025), // Porta padrão do Mailpit
-        secure: false, // Não usa TLS para Mailpit
+        host: this.configService.get<string>('MAIL_HOST', 'localhost'),
+        port: Number(this.configService.get<string>('MAIL_PORT', '1025')),
+        secure: false,
         tls: {
-          rejectUnauthorized: false, // Desativa a verificação de certificado
+          rejectUnauthorized: false,
         },
       });
     }
   }
 
-  /**
-   * Compila um template Handlebars e retorna o HTML gerado.
-   * @param templateName Nome do template a ser utilizado.
-   * @param context Dados a serem inseridos no template.
-   * @returns O conteúdo HTML gerado a partir do template.
-   */
   private compileTemplate(
     templateName: string,
     context: Record<string, any>,
   ): string {
-    const templatePath = path.join(
-      process.cwd(),
-      'src/email-queue/templates',
-      `${templateName}.hbs`,
-    );
+    const isProduction =
+      this.configService.get<string>('NODE_ENV') === 'production';
+    // Em produção, os templates estão em dist/src/email-queue/templates
+    // Em desenvolvimento, os templates estão em src/email-queue/templates
+    const templateDir = isProduction
+      ? path.join(__dirname, 'templates') // __dirname aponta para dist/src/email-queue, então subimos e ajustamos
+      : path.join(__dirname, '..', '..', 'email-queue', 'templates'); // Em desenvolvimento, ajustamos para src/email-queue/templates
+    const templatePath = path.join(templateDir, `${templateName}.hbs`);
 
-    // Verifica se o template existe
+    this.logger.debug(`Procurando template em: ${templatePath}`);
+
     if (!fs.existsSync(templatePath)) {
       this.logger.error(
         `Template "${templateName}.hbs" não encontrado em ${templatePath}`,
@@ -73,11 +71,6 @@ export class EmailService {
     }
   }
 
-  /**
-   * Envia um e-mail usando o Mailgun (em produção) ou o Nodemailer (em desenvolvimento).
-   * @param mailOptions Opções do e-mail.
-   * @returns Resultado do envio.
-   */
   async sendEmail(mailOptions: {
     to: string;
     subject: string;
@@ -87,15 +80,14 @@ export class EmailService {
     context?: Record<string, any>;
   }) {
     const { to, subject, template, context, text, html } = mailOptions;
-    const sender = `${process.env.MAIL_FROM_NAME} <${process.env.MAIL_FROM_ADDRESS}>`;
+    const sender = `"${this.configService.get<string>('MAIL_FROM_NAME', 'Simplifica Nota Fiscal')}" <${this.configService.get<string>('MAIL_FROM_ADDRESS', 'no-reply@mail.simplificanotafiscal.com.br')}>`;
 
-    // Se um template for fornecido, compila o HTML do template
     const emailHtml =
       template && context ? this.compileTemplate(template, context) : html;
 
     try {
-      if (process.env.NODE_ENV === 'production') {
-        const domain = process.env.MAILGUN_DOMAIN;
+      if (this.configService.get<string>('NODE_ENV') === 'production') {
+        const domain = this.configService.get<string>('MAILGUN_DOMAIN');
 
         if (!domain) {
           throw new Error('MAILGUN_DOMAIN não está configurado.');
@@ -111,7 +103,6 @@ export class EmailService {
         this.logger.log(`(Mailgun) E-mail enviado para ${to}: ${result.id}`);
         return result;
       } else {
-        // Envia via Mailpit (Nodemailer) em desenvolvimento
         const info = await this.smtpTransporter.sendMail({
           from: sender,
           to,
