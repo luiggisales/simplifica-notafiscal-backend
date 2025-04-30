@@ -89,7 +89,7 @@
         <p class="error">{{message}}</p>
         <a href="{{frontendUrl}}/login">Voltar para o Login</a>
       {{else}}
-        <form action="/auth/reset-password" method="POST">
+        <form action="{{backendUrl}}/auth/reset-password" method="POST">
           <input type="hidden" name="token" value="{{token}}" />
           <label for="novaSenha">Nova Senha</label>
           <input type="password" id="novaSenha" name="novaSenha" placeholder="Digite sua nova senha" required minlength="8" />

@@ -37,7 +37,11 @@ async function bootstrap() {
         defaultSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         scriptSrc: ["'self'"],
-        imgSrc: ["'self'", 'data:'],
+        imgSrc: [
+          "'self'",
+          'data:',
+          `${configService.get<string>('FRONTEND_URL')}`,
+        ],
       },
     }),
   );
@@ -73,7 +77,7 @@ async function bootstrap() {
   const isProduction = process.env.NODE_ENV === 'production';
   const viewsDir = isProduction
     ? join(__dirname, 'email-queue', 'templates') // Em produção, usa dist/src/email-queue/templates
-    : join(__dirname, '..', 'email-queue', 'templates'); // Em desenvolvimento, usa src/email-queue/templates
+    : join(process.cwd(), 'src/email-queue/templates'); // Em desenvolvimento, usa src/email-queue/templates
 
   app.setBaseViewsDir(viewsDir);
 
@@ -88,7 +92,9 @@ async function bootstrap() {
   app.setViewEngine('hbs');
 
   await app.listen(port, () => {
-    console.log(`Server is running on port ${port}`);
+    console.log(
+      `Server is running on port ${port} - ${viewsDir} - ${isProduction} - ${__dirname}`,
+    );
   });
 }
 void bootstrap();

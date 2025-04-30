@@ -581,6 +581,7 @@ export class AuthService {
         success: true,
         message: 'Senha redefinida com sucesso.',
         frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+        backendUrl: this.configService.get<string>('BACKEND_URL'),
       };
     }
 
@@ -590,6 +591,7 @@ export class AuthService {
         error: true,
         message: 'Token de recuperação não fornecido.',
         frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+        backendUrl: this.configService.get<string>('BACKEND_URL'),
       };
     }
 
@@ -604,6 +606,7 @@ export class AuthService {
         error: true,
         message: 'Token inválido.',
         frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+        backendUrl: this.configService.get<string>('BACKEND_URL'),
       };
     }
 
@@ -615,12 +618,14 @@ export class AuthService {
         error: true,
         message: 'Token expirado.',
         frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+        backendUrl: this.configService.get<string>('BACKEND_URL'),
       };
     }
 
     return {
       token,
       frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+      backendUrl: this.configService.get<string>('BACKEND_URL'),
     };
   }
 
@@ -645,7 +650,7 @@ export class AuthService {
     });
 
     // Enviar o e-mail de recuperação
-    const resetLink = `${this.configService.get<string>('BACKEND_URL')}auth/reset-password?token=${resetToken}`;
+    const resetLink = `${this.configService.get<string>('BACKEND_URL')}/auth/reset-password?token=${resetToken}`;
     await this.usuarioService.sendPasswordResetEmail(usuario.email, resetLink);
 
     // Mascarar o e-mail para retorno ao frontend

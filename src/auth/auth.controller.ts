@@ -187,11 +187,11 @@ export class AuthController {
     try {
       await this.authService.resetPassword(resetPasswordDto);
       return res.redirect(
-        `/auth/reset-password?token=${resetPasswordDto.token}&success=true`,
+        `/api/auth/reset-password?token=${resetPasswordDto.token}&success=true`,
       );
     } catch (error) {
       return res.redirect(
-        `/auth/reset-password?token=${resetPasswordDto.token}&error=${encodeURIComponent(error.message)}`,
+        `/api/auth/reset-password?token=${resetPasswordDto.token}&error=${encodeURIComponent(error.message)}`,
       );
     }
   }
