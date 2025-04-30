@@ -19,13 +19,13 @@ model Usuario {
   contribuinteId                 Int?           @unique
   refresh_token                  String?
   RefreshToken                   RefreshToken[]
-  emailVerified                  Boolean        @default(false) // Novo campo pra indicar se o e-mail foi verificado
-  emailVerificationToken         String? // Novo campo pra armazenar o token de verificação
-  resetPasswordToken             String? // Novo campo para o token de recuperação de senha
-  resetPasswordExpires           DateTime? // Novo campo para a expiração do token
+  emailVerified                  Boolean        @default(false)
+  emailVerificationToken         String?
+  resetPasswordToken             String?
+  resetPasswordExpires           DateTime?
   createdAt                      DateTime       @default(now())
   updatedAt                      DateTime       @updatedAt
-  deletedAt                      DateTime? // Campo opcional pra soft delete
+  deletedAt                      DateTime?
 }
 
 enum Role {
@@ -50,7 +50,7 @@ model RefreshToken {
 model RevokedToken {
   id        Int      @id @default(autoincrement())
   token     String   @unique
-  type      String // "access" ou "refresh"
+  type      String
   usuarioId Int
   deviceId  String
   revokedAt DateTime @default(now())
@@ -60,16 +60,25 @@ model RevokedToken {
 // Modelo de Município (mantido como está)
 model Municipio {
   id                   Int                   @id @default(autoincrement())
-  codigoIbge           String                @unique @map("codigo_ibge") // Ex.: "2303708" (Caucaia-CE)
-  nome                 String // Ex.: "Caucaia"
-  uf                   String // Ex.: "CE"
-  contribuintes        Contribuinte[] // Contribuintes associados a este município
-  servicosPorMunicipio ServicoPorMunicipio[] // Serviços associados a este município
+  codigoIbge           String                @unique @map("codigo_ibge")
+  nome                 String
+  uf                   String
+  contribuintes        Contribuinte[]
+  servicosPorMunicipio ServicoPorMunicipio[]
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
 }
 
-// Modelo de Contribuinte (mantido como está)
+// Nova tabela para os CNAEs
+model Cnae {
+  id        Int      @id @default(autoincrement())
+  codigo    String   @unique // Ex.: "2413-3/00"
+  descricao String // Ex.: "Fabricação de letras, letreiros e placas de qualquer material, exceto luminosos"
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Modelo de Contribuinte (ajustado para remover o campo atividade)
 model Contribuinte {
   id                     Int                    @id @default(autoincrement())
   nome                   String
@@ -79,7 +88,7 @@ model Contribuinte {
   numero_casa            String?
   complemento            String?
   bairro                 String?
-  codigo_municipio       Int                    @map("codigo_municipio") // Tornar obrigatório
+  codigo_municipio       Int                    @map("codigo_municipio")
   municipio              Municipio              @relation(fields: [codigo_municipio], references: [id])
   cep                    String?
   telefone_comercial     String?
@@ -91,7 +100,7 @@ model Contribuinte {
   tipo_recolhimento      TipoRecolhimento       @default(AUTÔNOMO)
   regime_tributario      RegimeTributario       @default(SIMPLES_NACIONAL)
   status                 StatusContribuinte     @default(ATIVO)
-  cnae                   String?
+  cnae                   String? // Apenas o código (ex.: "2413-3/00"), descrição vem da tabela Cnae
   key_aws                String?
   name_file              String?
   Usuario                Usuario?               @relation()
@@ -127,14 +136,16 @@ enum StatusContribuinte {
   NÃO_LIBERADO
 }
 
+// Modelo de CnaesSecundarios (ajustado para remover o campo descricao)
 model CnaesSecundarios {
   id             Int          @id @default(autoincrement())
-  codigo         String
-  descricao      String
+  codigo         String // Apenas o código (ex.: "3299-0/04"), descrição vem da tabela Cnae
   contribuinteId Int
   contribuinte   Contribuinte @relation(fields: [contribuinteId], references: [id])
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
+
+  @@unique([contribuinteId, codigo])
 }
 
 // Modelo de Nota Fiscal (mantido como está)
@@ -195,11 +206,11 @@ model Tomador {
   endereco       String?
   numero         String?
   bairro         String?
-  codigoIbge     String?      @map("codigo_ibge") // Novo campo para armazenar o código IBGE
-  cidade         String? // Nome do município (ex.: "São Paulo")
-  estado         String? // Nome do estado (ex.: "São Paulo")
+  codigoIbge     String?      @map("codigo_ibge")
+  cidade         String?
+  estado         String?
   cep            String?
-  uf             String? // UF (ex.: "SP")
+  uf             String?
   telefone       String?
   email          String?
   notasFiscais   NotaFiscal[]
@@ -224,7 +235,6 @@ model NfseDetalhes {
   updatedAt         DateTime   @updatedAt @map("updated_at")
 }
 
-// Modelo de Impostos do Serviço (mantido como está)
 model ImpostosServico {
   id           Int      @id @default(autoincrement())
   servicoId    Int      @unique @map("servico_id")
@@ -240,7 +250,6 @@ model ImpostosServico {
   updatedAt    DateTime @updatedAt @map("updated_at")
 }
 
-// Modelo de Serviço (mantido como está)
 model Servico {
   id                        Int                  @id @default(autoincrement())
   servicoPorMunicipioId     Int?                 @map("servico_por_municipio_id")
@@ -258,26 +267,24 @@ model Servico {
   updatedAt                 DateTime             @updatedAt @map("updated_at")
 }
 
-// Nova tabela para a lista nacional de serviços
 model ServicoNacional {
   id        Int      @id @default(autoincrement())
-  codigo    String   @unique // Ex.: "1.01"
-  descricao String // Ex.: "Análise e Desenvolvimento de Sistemas"
+  codigo    String   @unique
+  descricao String
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 }
 
-// Tabela ajustada para serviços por município
 model ServicoPorMunicipio {
   id              Int       @id @default(autoincrement())
   municipioId     Int       @map("municipio_id")
-  codigoServico   String    @map("codigo_servico") // Ex.: "1.01"
-  descricao       String // Ex.: "Análise e Desenvolvimento de Sistemas"
-  aliquota        Float // Ex.: 3.00
+  codigoServico   String    @map("codigo_servico")
+  descricao       String
+  aliquota        Float
   dataAtualizacao DateTime  @default(now()) @map("data_atualizacao")
-  isNacional      Boolean   @default(true) // Indica se o serviço é da lista nacional
+  isNacional      Boolean   @default(true)
   municipio       Municipio @relation(fields: [municipioId], references: [id])
-  servicos        Servico[] // Serviços associados a notas fiscais
+  servicos        Servico[]
 
   @@unique([municipioId, codigoServico])
   @@index([municipioId])
@@ -308,7 +315,6 @@ model FaturamentoAnual {
   @@index([contribuinteId, ano])
 }
 
-// Nova tabela para notificações
 model Notificacao {
   id              Int             @id @default(autoincrement())
   contribuinteId  Int
@@ -334,11 +340,11 @@ enum TipoNotificacao {
 model FaturamentoHistorico {
   id                  Int      @id @default(autoincrement())
   contribuinteId      Int
-  tipo                String // Ex.: "ADICAO", "CANCELAMENTO"
-  valor               Float // Valor que foi adicionado ou subtraído
-  faturamentoAnterior String // Faturamento antes da alteração
-  faturamentoNovo     String // Faturamento após a alteração
-  descricao           String // Descrição da alteração (ex.: "Cancelamento da nota fiscal com chave de acesso...")
+  tipo                String
+  valor               Float
+  faturamentoAnterior String
+  faturamentoNovo     String
+  descricao           String
   dataAlteracao       DateTime @default(now())
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
