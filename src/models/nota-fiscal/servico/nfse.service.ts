@@ -15,6 +15,7 @@ import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
 import { NotificacaoService } from 'src/notificacao/notificacao.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { UsuarioWithContribuinte } from 'src/types/usuario-with-contribuinte';
+import { UploadService } from 'src/upload/upload.service';
 import { LIMITES_REGIME_TRIBUTARIO } from '../data/limites-regime-tributario';
 import { NotaFiscalUtilsService } from '../nota-fiscal-utils.service';
 import { CreateNotaFiscalServicoDto } from './dto/servico/create-nfs-e.dto';
@@ -34,6 +35,7 @@ export class NFSeService {
     private readonly emailQueueService: EmailQueueService,
     private readonly notificacaoService: NotificacaoService,
     private readonly configService: ConfigService,
+    private readonly uploadService: UploadService,
     @InjectRedis() private readonly redis: Redis,
   ) {}
 
@@ -756,11 +758,24 @@ export class NFSeService {
 
     if (!notafiscal) {
       throw new ForbiddenException(
-        'Você não tem permição para visualizar nota fiscal de terceiros',
+        'Você não tem permissão para visualizar nota fiscal de terceiros',
       );
     }
 
-    return notafiscal;
+    let signedLogoUrl: string | null = null;
+    if (notafiscal.contribuinte?.key_aws) {
+      signedLogoUrl = await this.uploadService.getSignedUrl(
+        notafiscal.contribuinte.key_aws,
+      );
+    }
+
+    return {
+      ...notafiscal,
+      contribuinte: {
+        ...notafiscal.contribuinte,
+        logo: signedLogoUrl,
+      },
+    };
   }
 
   async findAllNfseContribuinteHistorico(
