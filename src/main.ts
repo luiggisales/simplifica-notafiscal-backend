@@ -69,15 +69,12 @@ async function bootstrap() {
   );
 
   // Configura o diretório de assets estáticos
-  app.useStaticAssets(join(__dirname, '..', 'public'), {
+  app.useStaticAssets(join(process.cwd(), 'public'), {
     prefix: '/public/',
   });
 
   // Configura o diretório de views (templates)
-  const isProduction = process.env.NODE_ENV === 'production';
-  const viewsDir = isProduction
-    ? join(__dirname, 'email-queue', 'templates') // Em produção, usa dist/src/email-queue/templates
-    : join(process.cwd(), 'src/email-queue/templates'); // Em desenvolvimento, usa src/email-queue/templates
+  const viewsDir = join(process.cwd(), 'public', 'templates');
 
   app.setBaseViewsDir(viewsDir);
 
@@ -92,9 +89,7 @@ async function bootstrap() {
   app.setViewEngine('hbs');
 
   await app.listen(port, () => {
-    console.log(
-      `Server is running on port ${port} - ${viewsDir} - ${isProduction} - ${__dirname}`,
-    );
+    console.log(`Server is running on port ${port}`);
   });
 }
 void bootstrap();

@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   Prisma,
   RegimeTributario,
@@ -643,24 +639,24 @@ export class NotaFiscalUtilsService {
     });
 
     if (!notaFiscal) {
-      throw new NotFoundException({
+      return {
         valida: false,
         mensagem: 'Nota Fiscal não encontrada.',
-      });
+      };
     }
 
     if (!notaFiscal.nfseDetalhes) {
-      throw new NotFoundException({
+      return {
         valida: false,
         mensagem: 'Detalhes da NFS-e não encontrados.',
-      });
+      };
     }
 
     if (notaFiscal.nfseDetalhes.codigoVerificacao !== codigoVerificacao) {
-      throw new BadRequestException({
+      return {
         valida: false,
         mensagem: 'Código de verificação inválido.',
-      });
+      };
     }
 
     if (notaFiscal.status !== 'EMITIDA') {
