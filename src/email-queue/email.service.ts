@@ -41,13 +41,7 @@ export class EmailService {
     templateName: string,
     context: Record<string, any>,
   ): string {
-    const isProduction =
-      this.configService.get<string>('NODE_ENV') === 'production';
-    // Em produção, os templates estão em dist/src/email-queue/templates
-    // Em desenvolvimento, os templates estão em src/email-queue/templates
-    const templateDir = isProduction
-      ? path.join(__dirname, 'templates') // __dirname aponta para dist/src/email-queue, então subimos e ajustamos
-      : path.join(__dirname, '..', 'email-queue', 'templates'); // Em desenvolvimento, ajustamos para src/email-queue/templates
+    const templateDir = path.join(process.cwd(), 'public/templates');
     const templatePath = path.join(templateDir, `${templateName}.hbs`);
 
     this.logger.debug(`Procurando template em: ${templatePath}`);
