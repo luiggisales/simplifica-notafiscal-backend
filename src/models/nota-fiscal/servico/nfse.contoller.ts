@@ -148,6 +148,7 @@ export class NFSeController {
     );
     return {
       valida: resultado.valida,
+      frontendUrl: resultado.frontendUrl,
       mensagem: resultado.mensagem,
     };
   }

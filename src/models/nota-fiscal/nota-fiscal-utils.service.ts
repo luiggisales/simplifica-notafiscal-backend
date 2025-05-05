@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   Prisma,
   RegimeTributario,
@@ -45,7 +46,10 @@ export interface ServicoParcial {
 
 @Injectable()
 export class NotaFiscalUtilsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly configService: ConfigService,
+  ) {}
 
   /**
    * Busca os serviços permitidos para o município do contribuinte logado.
@@ -632,7 +636,7 @@ export class NotaFiscalUtilsService {
   async validarNota(
     chaveAcesso: string,
     codigoVerificacao: string,
-  ): Promise<{ valida: boolean; mensagem: string }> {
+  ): Promise<{ valida: boolean; mensagem: string; frontendUrl?: string }> {
     const notaFiscal = await this.prisma.notaFiscal.findFirst({
       where: { chaveAcesso },
       include: { nfseDetalhes: true },
@@ -641,6 +645,7 @@ export class NotaFiscalUtilsService {
     if (!notaFiscal) {
       return {
         valida: false,
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'),
         mensagem: 'Nota Fiscal não encontrada.',
       };
     }
@@ -648,6 +653,7 @@ export class NotaFiscalUtilsService {
     if (!notaFiscal.nfseDetalhes) {
       return {
         valida: false,
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'),
         mensagem: 'Detalhes da NFS-e não encontrados.',
       };
     }
@@ -655,6 +661,7 @@ export class NotaFiscalUtilsService {
     if (notaFiscal.nfseDetalhes.codigoVerificacao !== codigoVerificacao) {
       return {
         valida: false,
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'),
         mensagem: 'Código de verificação inválido.',
       };
     }
@@ -662,10 +669,15 @@ export class NotaFiscalUtilsService {
     if (notaFiscal.status !== 'EMITIDA') {
       return {
         valida: false,
+        frontendUrl: this.configService.get<string>('FRONTEND_URL'),
         mensagem: `Nota Fiscal está ${notaFiscal.status.toLowerCase()}.`,
       };
     }
 
-    return { valida: true, mensagem: 'Nota Fiscal válida.' };
+    return {
+      valida: true,
+      frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+      mensagem: 'Nota Fiscal válida.',
+    };
   }
 }
