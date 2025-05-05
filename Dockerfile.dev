@@ -5,6 +5,7 @@ WORKDIR /app
 
 # Instalar pnpm
 RUN npm install -g pnpm
+RUN npm install -g ts-node
 
 # Instalar OpenSSL e outros pacotes necessários para o Prisma
 RUN apt-get update && apt-get install -y \

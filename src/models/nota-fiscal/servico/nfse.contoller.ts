@@ -10,10 +10,11 @@ import {
   Patch,
   Post,
   Query,
-  Res,
+  Render,
   UseGuards,
 } from '@nestjs/common';
 import { AlertaFaturamento, Role } from '@prisma/client';
+import { IsPublic } from 'src/auth/decorators/is-public.decorator';
 import { RoleDecorator } from 'src/auth/decorators/role.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt.guard';
 import { RolesGuard } from 'src/auth/guards/role.guard';
@@ -26,7 +27,6 @@ import { FindAllNfseHistoricoDto } from './dto/servico/find-all-nfse-historico.d
 import { NFSeService } from './nfse.service';
 
 @Controller('nfse')
-@UseGuards(JwtAuthGuard, RolesGuard)
 export class NFSeController {
   constructor(
     private readonly nfseService: NFSeService,
@@ -34,6 +34,7 @@ export class NFSeController {
   ) {}
 
   @Post()
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   @HttpCode(HttpStatus.CREATED)
   async createNFSe(
@@ -44,6 +45,7 @@ export class NFSeController {
   }
 
   @Get()
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async findAllNFSe(
     @Query() query: FindAllNfseDto,
@@ -53,6 +55,7 @@ export class NFSeController {
   }
 
   @Get('contribuinte/:contribuinteId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async findAllNfseContribuinte(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
@@ -67,6 +70,7 @@ export class NFSeController {
   }
 
   @Get('contribuinte/:contribuinteId/chave-acesso/:chaveAcesso')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async findByChaveAcesso(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
@@ -81,6 +85,7 @@ export class NFSeController {
   }
 
   @Get('contribuinte/:id/historico')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async findAllNfseContribuinteHistorico(
     @Param('id', ParseIntPipe) id: number,
@@ -95,6 +100,7 @@ export class NFSeController {
   }
 
   @Patch('contribuinte/:id/cancelar/:chaveAcesso')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async cancelNFSe(
     @Param('id', ParseIntPipe) id: number,
@@ -105,6 +111,7 @@ export class NFSeController {
   }
 
   @Get('contribuinte/:id/resumo')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getNfseResumo(
     @Param('id', ParseIntPipe) id: number,
@@ -116,6 +123,7 @@ export class NFSeController {
   }
 
   @Get('servicos-permitidos')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getServicosPermitidos(
     @UsuarioDecorator() usuario: UsuarioWithContribuinte,
@@ -128,56 +136,25 @@ export class NFSeController {
   }
 
   @Get('validar')
-  @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
+  @Render('validar-nota')
+  @IsPublic()
   async validar(
     @Query('chaveAcesso') chaveAcesso: string,
     @Query('codigoVerificacao') codigoVerificacao: string,
-    @Res() res,
   ) {
     const resultado = await this.notaFiscalUtilsService.validarNota(
       chaveAcesso,
       codigoVerificacao,
     );
-
-    res.send(`
-        <!DOCTYPE html>
-        <html lang="pt-BR">
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Validação de Nota Fiscal</title>
-          <style>
-            body {
-              font-family: Arial, sans-serif;
-              display: flex;
-              justify-content: center;
-              align-items: center;
-              height: 100vh;
-              margin: 0;
-              background-color: #f0f0f0;
-            }
-            .container {
-              text-align: center;
-              padding: 20px;
-              background-color: white;
-              border-radius: 8px;
-              box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-            }
-            h1 {
-              color: ${resultado.valida ? '#28a745' : '#dc3545'};
-            }
-          </style>
-        </head>
-        <body>
-          <div class="container">
-            <h1>${resultado.mensagem}</h1>
-          </div>
-        </body>
-        </html>
-      `);
+    return {
+      valida: resultado.valida,
+      frontendUrl: resultado.frontendUrl,
+      mensagem: resultado.mensagem,
+    };
   }
 
   @Get('alerta-faturamento/contribuinte/:contribuinteId/')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getAlertasFaturamento(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
@@ -194,6 +171,7 @@ export class NFSeController {
   }
 
   @Patch('alerta-faturamento/:alertaId/marcar-como-lido')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async marcarAlertaFaturamentoLido(
     @Param('alertaId', ParseIntPipe) alertaId: number,
@@ -206,6 +184,7 @@ export class NFSeController {
   }
 
   @Get('faturamento/:contribuinteId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getFaturamento(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
@@ -218,6 +197,7 @@ export class NFSeController {
   }
 
   @Get('faturamento-anual/contribuinte/:contribuinteId/')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async getFaturamentoAnual(
     @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
@@ -233,6 +213,7 @@ export class NFSeController {
   }
 
   @Get(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   async findOne(@Param('id', ParseIntPipe) id: number) {
     return await this.nfseService.findOne(id);

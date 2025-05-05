@@ -54,7 +54,7 @@ import { EmailService } from './email.service';
             from: `"${configService.get<string>('MAIL_FROM_NAME', 'Simplifica Nota Fiscal')}" <${configService.get<string>('MAIL_FROM_ADDRESS', 'simplificanotafiscal@gmail.com')}>`,
           },
           template: {
-            dir: join(process.cwd(), 'src/email-queue/templates'),
+            dir: join(process.cwd(), 'public/templates'),
             adapter: new HandlebarsAdapter(),
             options: {
               strict: true,
