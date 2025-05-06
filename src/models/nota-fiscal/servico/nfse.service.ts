@@ -8,7 +8,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AlertaFaturamento, Prisma, Role, Usuario } from '@prisma/client';
+import {
+  AlertaFaturamento,
+  Prisma,
+  Role,
+  StatusAssinatura,
+  Usuario,
+} from '@prisma/client';
 import Redis from 'ioredis';
 import { EmailQueueService } from 'src/email-queue/email-queue.service';
 import { generateXmlNFSe } from 'src/models/utils/generate-xml-nfse';
@@ -99,6 +105,34 @@ export class NFSeService {
         usuario,
         createNotaFiscalServicoDto.contribuinteId,
       );
+
+      // Verificar o número de notas fiscais emitidas pelo contribuinte
+      const numeroNotasEmitidas = await prisma.notaFiscal.count({
+        where: {
+          contribuinteId: contribuinte.id,
+          status: 'EMITIDA', // Filtrar apenas notas emitidas
+        },
+      });
+
+      // Limite de notas fiscais gratuitas
+      if (
+        numeroNotasEmitidas >=
+        this.configService.get('ASAAS_LIMITE_GRATUITO_NOTAS')!
+      ) {
+        // Verificar se o contribuinte possui uma assinatura ativa
+        const assinaturaAtiva = await prisma.assinatura.findFirst({
+          where: {
+            contribuinteId: contribuinte.id,
+            status: StatusAssinatura.ACTIVE, // Certifique-se de que o status da assinatura está correto
+          },
+        });
+
+        if (!assinaturaAtiva) {
+          throw new BadRequestException(
+            'Você atingiu o limite de 15 notas fiscais gratuitas. Para continuar emitindo, é necessário assinar o sistema.',
+          );
+        }
+      }
 
       const tomador = await prisma.tomador.findUnique({
         where: { id: createNotaFiscalServicoDto.tomadorId },
@@ -363,6 +397,7 @@ export class NFSeService {
             cnae: contribuinte.cnae,
             usuario: contribuinte.Usuario ?? ({} as any),
             ultimoResetFaturamento: contribuinte.ultimoResetFaturamento,
+            asaasCustomerId: contribuinte.asaasCustomerId ?? '',
           },
           tomador: {
             tipo_pessoa: tomador.tipo_pessoa,
