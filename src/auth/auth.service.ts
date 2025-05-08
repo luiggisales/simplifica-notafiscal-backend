@@ -115,7 +115,7 @@ export class AuthService {
     });
 
     let logo: string | null = null;
-    if (usuario.contribuinte) {
+    if (usuario.contribuinte && usuario.contribuinte.key_aws) {
       logo = await this.uploadService.getSignedUrl(
         usuario.contribuinte?.key_aws || '',
       );
