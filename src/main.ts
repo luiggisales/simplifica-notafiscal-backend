@@ -59,6 +59,9 @@ async function bootstrap() {
     ],
     credentials: true,
   });
+  app.set('trust proxy', 1); // Configura o NestJS para confiar no proxy reverso
+
+  // Configura o cookie-parser
   app.use(cookieParser(process.env.COOKIE_SECRET as string));
   app.useGlobalPipes(
     new ValidationPipe({
