@@ -62,9 +62,9 @@ async function bootstrap() {
   app.use(cookieParser(process.env.COOKIE_SECRET as string));
   app.useGlobalPipes(
     new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
+      whitelist: false, // ✅ Aceita propriedades não mapeadas no DTO
+      forbidNonWhitelisted: false, // ✅ Não lança erro ao receber campos extras
+      transform: true, // ✅ Transforma os tipos automaticamente
     }),
   );
 
