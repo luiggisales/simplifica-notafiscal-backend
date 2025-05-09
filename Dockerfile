@@ -46,6 +46,9 @@ RUN apt-get update && apt-get install -y \
 # Copiar apenas as dependências de produção
 COPY --from=builder /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/public ./public
+
+# Instalar dependências de produção
 RUN pnpm install --production --frozen-lockfile
 
 # Copiar os arquivos buildados
