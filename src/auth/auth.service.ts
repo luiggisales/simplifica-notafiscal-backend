@@ -309,7 +309,7 @@ export class AuthService {
       }
 
       let logo: string | null = null;
-      if (user.contribuinte) {
+      if (user.contribuinte && user.contribuinte.key_aws) {
         logo = await this.uploadService.getSignedUrl(
           user.contribuinte?.key_aws || '',
         );
