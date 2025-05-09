@@ -56,7 +56,6 @@ export class NFSeService {
       );
     }
 
-    // Verificação adicional: garantir que o contribuinte existe
     if (!usuario.contribuinte) {
       throw new BadRequestException(
         'Usuário não possui um contribuinte associado.',
@@ -77,14 +76,12 @@ export class NFSeService {
       throw new NotFoundException('Contribuinte não encontrado.');
     }
 
-    // Verifica se o contribuinte pertence ao usuário autenticado
     if (contribuinte?.Usuario?.id !== usuario.id) {
       throw new BadRequestException(
         'Contribuinte não pertence ao usuário autenticado.',
       );
     }
 
-    // Verifica se o contribuinte autenticado é o mesmo do usuário
     if (usuario.contribuinte && usuario.contribuinte.id !== contribuinte.id) {
       throw new BadRequestException(
         'Contribuinte não corresponde ao usuário autenticado.',
@@ -106,24 +103,21 @@ export class NFSeService {
         createNotaFiscalServicoDto.contribuinteId,
       );
 
-      // Verificar o número de notas fiscais emitidas pelo contribuinte
       const numeroNotasEmitidas = await prisma.notaFiscal.count({
         where: {
           contribuinteId: contribuinte.id,
-          status: 'EMITIDA', // Filtrar apenas notas emitidas
+          status: 'EMITIDA',
         },
       });
 
-      // Limite de notas fiscais gratuitas
       if (
         numeroNotasEmitidas >=
         this.configService.get('ASAAS_LIMITE_GRATUITO_NOTAS')!
       ) {
-        // Verificar se o contribuinte possui uma assinatura ativa
         const assinaturaAtiva = await prisma.assinatura.findFirst({
           where: {
             contribuinteId: contribuinte.id,
-            status: StatusAssinatura.ACTIVE, // Certifique-se de que o status da assinatura está correto
+            status: StatusAssinatura.ACTIVE,
           },
         });
 
@@ -154,7 +148,6 @@ export class NFSeService {
           'SERVICO',
         );
 
-      // Valida os serviços e busca as alíquotas
       const servicosComAliquota = await Promise.all(
         createNotaFiscalServicoDto.servicos.map(async (servico) => {
           const servicoPorMunicipio =
@@ -216,14 +209,27 @@ export class NFSeService {
         );
       }
 
-      // Recalcula o faturamento dos últimos 12 meses antes de adicionar a nova nota
-      const faturamentoAtual = await this.resetFaturamento(
+      // Obtém o faturamento acumulado dos últimos 12 meses
+      const faturamentoAcumulado = await this.resetFaturamento(
         contribuinte.id,
         false,
       );
-      const novoFaturamento = faturamentoAtual + valorTotal;
 
-      // Verifica o limite do regime tributário
+      // Obtém o faturamento do ano atual para o Simples Nacional
+      const currentYear = new Date().getFullYear();
+      const faturamentoAnual = await prisma.faturamentoAnual.findFirst({
+        where: {
+          contribuinteId: contribuinte.id,
+          ano: currentYear,
+        },
+      });
+
+      const faturamentoAtualAnual = faturamentoAnual
+        ? Number(faturamentoAnual.faturamento) || 0
+        : 0;
+
+      const novoFaturamento = faturamentoAcumulado + valorTotal;
+
       const limiteRegime =
         LIMITES_REGIME_TRIBUTARIO[contribuinte.regime_tributario];
       let alertaFaturamento: string | null = null;
@@ -273,7 +279,7 @@ export class NFSeService {
             aliquota: s.aliquota,
           })),
           contribuinte.regime_tributario,
-          faturamentoAtual,
+          faturamentoAtualAnual, // Passa o faturamento do ano atual
           createNotaFiscalServicoDto.issRetido || false,
           createNotaFiscalServicoDto.pisRetido || false,
           createNotaFiscalServicoDto.cofinsRetido || false,
@@ -390,7 +396,7 @@ export class NFSeService {
             municipio: contribuinte.municipio,
             inscricao_municipal: contribuinte.inscricao_municipal || '',
             pis_pasep_nit: contribuinte.pis_pasep_nit || '',
-            faturamento: contribuinte.faturamento || '',
+            faturamento: faturamentoAtualAnual.toString(),
             tipo_recolhimento: contribuinte.tipo_recolhimento,
             regime_tributario: contribuinte.regime_tributario,
             status: contribuinte.status,
@@ -441,36 +447,23 @@ export class NFSeService {
         },
       });
 
-      // Atualiza o faturamento do contribuinte
       await prisma.contribuinte.update({
         where: { id: contribuinte.id },
         data: { faturamento: novoFaturamento.toString() },
       });
 
-      // Atualiza o faturamento anual para incluir o valor da nova nota
-      const currentYear = new Date().getFullYear();
-      const faturamentoAnual = await prisma.faturamentoAnual.findFirst({
-        where: {
-          contribuinteId: contribuinte.id,
-          ano: currentYear,
-        },
-      });
-
       let novoFaturamentoAnual: number;
       if (faturamentoAnual) {
-        const faturamentoAnualAtual = Number(faturamentoAnual.faturamento) || 0;
-        novoFaturamentoAnual = faturamentoAnualAtual + valorTotal;
+        novoFaturamentoAnual = faturamentoAtualAnual + valorTotal;
 
         await prisma.faturamentoAnual.update({
           where: { id: faturamentoAnual.id },
           data: { faturamento: novoFaturamentoAnual.toString() },
         });
 
-        // Invalidar o cache do ano atual
         const cacheKeyAtual = `faturamento-anual:${contribuinte.id}:${currentYear}`;
         await this.redis.del(cacheKeyAtual);
       } else {
-        // Se por algum motivo o registro não existir, cria um novo
         novoFaturamentoAnual = valorTotal;
         await prisma.faturamentoAnual.create({
           data: {
@@ -481,17 +474,15 @@ export class NFSeService {
         });
       }
 
-      // Registra a alteração no histórico de faturamento
       await this.registrarAlteracaoFaturamento(
         contribuinte.id,
         'ADICAO',
         valorTotal,
-        faturamentoAtual.toString(),
+        faturamentoAcumulado.toString(),
         novoFaturamento.toString(),
         `Emissão da nota fiscal de serviço com chave de acesso ${chaveAcesso}`,
       );
 
-      // Envia o e-mail de notificação de emissão
       const email = usuario.email;
       if (email) {
         await this.emailQueueService.addEmailJob({
@@ -510,7 +501,6 @@ export class NFSeService {
         });
       }
 
-      // Cria uma notificação no sistema
       await this.notificacaoService.criarNotificacao(
         contribuinte.id,
         'NOTA_EMITIDA',
@@ -618,7 +608,7 @@ export class NFSeService {
           },
         },
         nfseDetalhes: true,
-        tomador: true, // Removemos a inclusão de municipio
+        tomador: true,
         servicos: {
           include: {
             impostos: true,
@@ -737,7 +727,7 @@ export class NFSeService {
           },
         },
         nfseDetalhes: true,
-        tomador: true, // Removemos a inclusão de municipio
+        tomador: true,
         servicos: {
           include: {
             impostos: true,
@@ -770,7 +760,6 @@ export class NFSeService {
   ) {
     await this.verificarContribuinte(usuario, contribuinteId);
 
-    // Validar chave de acesso
     const notafiscal = await this.prisma.notaFiscal.findFirst({
       where: {
         chaveAcesso,
@@ -1002,7 +991,6 @@ export class NFSeService {
         );
       }
 
-      // Obtém o valor da nota a ser subtraído
       const valorNota = Number(notafiscal.valorTotal) || 0;
       if (valorNota <= 0) {
         throw new BadRequestException(
@@ -1010,10 +998,8 @@ export class NFSeService {
         );
       }
 
-      // Obtém o ano da emissão da nota
       const anoNota = new Date(notafiscal.dataEmissao).getFullYear();
 
-      // Busca o faturamento atual do contribuinte
       const contribuinte = await prisma.contribuinte.findUnique({
         where: { id: contribuinteId },
       });
@@ -1027,9 +1013,8 @@ export class NFSeService {
       const novoFaturamentoContribuinte = Math.max(
         faturamentoAtualContribuinte - valorNota,
         0,
-      ); // Garante que o faturamento não fique negativo
+      );
 
-      // Busca o faturamento anual para o ano da nota
       const faturamentoAnual = await prisma.faturamentoAnual.findFirst({
         where: {
           contribuinteId,
@@ -1047,9 +1032,8 @@ export class NFSeService {
       const novoFaturamentoAnual = Math.max(
         faturamentoAtualAnual - valorNota,
         0,
-      ); // Garante que o faturamento anual não fique negativo
+      );
 
-      // Atualiza a nota fiscal para o status CANCELADA
       const updatedNotaFiscal = await prisma.notaFiscal.update({
         where: { id: notafiscal.id },
         data: {
@@ -1062,7 +1046,6 @@ export class NFSeService {
         },
       });
 
-      // Atualiza o faturamento do contribuinte
       await prisma.contribuinte.update({
         where: { id: contribuinteId },
         data: {
@@ -1070,7 +1053,6 @@ export class NFSeService {
         },
       });
 
-      // Atualiza o faturamento anual
       await prisma.faturamentoAnual.update({
         where: { id: faturamentoAnual.id },
         data: {
@@ -1078,7 +1060,6 @@ export class NFSeService {
         },
       });
 
-      // Registra a alteração no histórico de faturamento
       await this.registrarAlteracaoFaturamento(
         contribuinte.id,
         'CANCELAMENTO',
@@ -1088,7 +1069,6 @@ export class NFSeService {
         `Cancelamento da nota fiscal com chave de acesso ${chaveAcesso}`,
       );
 
-      // Envia o e-mail de notificação
       const email = usuario.email;
       if (email) {
         await this.emailQueueService.addEmailJob({
@@ -1110,7 +1090,6 @@ export class NFSeService {
         );
       }
 
-      // Invalidar o cache do ano da nota
       const cacheKey = `faturamento-anual:${contribuinteId}:${anoNota}`;
       await this.redis.del(cacheKey);
 
@@ -1127,7 +1106,7 @@ export class NFSeService {
         contribuinte: {
           include: { municipio: true },
         },
-        tomador: true, // Removemos a inclusão de municipio
+        tomador: true,
         servicos: {
           include: {
             impostos: true,
@@ -1200,7 +1179,6 @@ export class NFSeService {
 
     const skip = (page - 1) * limit;
 
-    // Busca os alertas com paginação
     const [alertas, total] = await Promise.all([
       this.prisma.alertaFaturamento.findMany({
         where: { contribuinteId },
@@ -1248,7 +1226,6 @@ export class NFSeService {
       data: { lido: true },
     });
 
-    // Invalida todas as chaves de cache relacionadas a alertas-faturamento do contribuinte
     const cachePattern = `alertas-faturamento:${alerta.contribuinteId}:*`;
     try {
       const keys = await this.redis.keys(cachePattern);
@@ -1264,14 +1241,13 @@ export class NFSeService {
 
     return { message: 'Alerta marcado como lido com sucesso.' };
   }
-  // Método para obter o faturamento inicial (chamado ao carregar a tela no front-end)
+
   async getFaturamentoUltimos12Meses(
     contribuinteId: number,
     usuario: UsuarioWithContribuinte,
   ) {
     await this.verificarContribuinte(usuario, contribuinteId);
 
-    // Recalcula o faturamento dos últimos 12 meses e atualiza a coluna faturamento
     const faturamento = await this.resetFaturamento(contribuinteId);
 
     const contribuinte = await this.prisma.contribuinte.findUnique({
@@ -1289,7 +1265,6 @@ export class NFSeService {
     if (faturamento > limiteRegime) {
       alertaFaturamento = `Atenção: O faturamento acumulado (R$ ${faturamento.toFixed(2)}) ultrapassou o limite do ${contribuinte.regime_tributario} (R$ ${limiteRegime.toFixed(2)}). Entre em contato com seu contador para avaliar a possibilidade de reenquadramento.`;
 
-      // Enviar notificação em tempo real
       await this.notificacaoService.criarNotificacao(
         contribuinteId,
         'FATURAMENTO',
@@ -1310,16 +1285,13 @@ export class NFSeService {
   ) {
     await this.verificarContribuinte(usuario, contribuinteId);
 
-    // Chave única para o cache
     const cacheKey = `faturamento-anual:${contribuinteId}:${ano}`;
 
-    // Tenta buscar o resultado do cache
     const cachedFaturamento = await this.redis.get(cacheKey);
     if (cachedFaturamento) {
       return JSON.parse(cachedFaturamento);
     }
 
-    // Validação do ano
     const anoAtual = new Date().getFullYear();
     if (ano < 2000 || ano > anoAtual + 1) {
       throw new BadRequestException(
@@ -1327,7 +1299,6 @@ export class NFSeService {
       );
     }
 
-    // Busca o faturamento no banco de dados
     let faturamentoAnual = await this.prisma.faturamentoAnual.findFirst({
       where: {
         contribuinteId,
@@ -1335,10 +1306,9 @@ export class NFSeService {
       },
     });
 
-    // Se não houver registro, calcula o faturamento com base nas notas fiscais
     if (!faturamentoAnual) {
-      const dataInicio = new Date(ano, 0, 1); // 1º de janeiro do ano
-      const dataFim = new Date(ano, 11, 31, 23, 59, 59, 999); // 31 de dezembro do ano
+      const dataInicio = new Date(ano, 0, 1);
+      const dataFim = new Date(ano, 11, 31, 23, 59, 59, 999);
 
       const notasFiscais = await this.prisma.notaFiscal.findMany({
         where: {
@@ -1347,7 +1317,7 @@ export class NFSeService {
             gte: dataInicio,
             lte: dataFim,
           },
-          status: 'EMITIDA', // Considerar apenas notas emitidas
+          status: 'EMITIDA',
         },
       });
 
@@ -1356,7 +1326,6 @@ export class NFSeService {
         0,
       );
 
-      // Salva o faturamento calculado na tabela FaturamentoAnual
       faturamentoAnual = await this.prisma.faturamentoAnual.create({
         data: {
           contribuinteId,
@@ -1366,7 +1335,6 @@ export class NFSeService {
       });
     }
 
-    // Monta a resposta
     const response = {
       faturamento: faturamentoAnual
         ? {
@@ -1380,7 +1348,6 @@ export class NFSeService {
         : null,
     };
 
-    // Armazena o resultado no cache por 1 hora (3600 segundos)
     await this.redis.set(cacheKey, JSON.stringify(response), 'EX', 3600);
 
     return response;
@@ -1403,24 +1370,21 @@ export class NFSeService {
     const dataInicio = new Date();
     dataInicio.setFullYear(dataInicio.getFullYear() - 1);
 
-    // Busca todas as notas fiscais dos últimos 12 meses
     const notasFiscais = await this.prisma.notaFiscal.findMany({
       where: {
         contribuinteId,
         dataEmissao: {
           gte: dataInicio,
         },
-        status: 'EMITIDA', // Considera apenas notas emitidas
+        status: 'EMITIDA',
       },
     });
 
-    // Calcula o faturamento acumulado dos últimos 12 meses
     const faturamentoAcumulado = notasFiscais.reduce((total, nota) => {
-      const valor = Number(nota.valorTotal) || 0; // Garante que o valor seja um número válido
+      const valor = Number(nota.valorTotal) || 0;
       return total + valor;
     }, 0);
 
-    // Calcula o faturamento do ano atual (notas emitidas em 2025)
     const notasAnoAtual = notasFiscais.filter(
       (nota) => new Date(nota.dataEmissao).getFullYear() === anoAtual,
     );
@@ -1429,7 +1393,6 @@ export class NFSeService {
       return total + valor;
     }, 0);
 
-    // Verifica se existe um registro na tabela faturamentoAnual para o ano atual
     let faturamentoAnual = await this.prisma.faturamentoAnual.findFirst({
       where: {
         contribuinteId,
@@ -1437,7 +1400,6 @@ export class NFSeService {
       },
     });
 
-    // Se não existir, cria um novo registro
     if (!faturamentoAnual) {
       faturamentoAnual = await this.prisma.faturamentoAnual.create({
         data: {
@@ -1447,14 +1409,12 @@ export class NFSeService {
         },
       });
     } else {
-      // Se existir, atualiza o faturamento do ano atual
       await this.prisma.faturamentoAnual.update({
         where: { id: faturamentoAnual.id },
         data: { faturamento: faturamentoAnoAtual.toString() },
       });
     }
 
-    // Verifica se é necessário criar um registro para o ano anterior
     const ultimoReset = contribuinte.ultimoResetFaturamento;
     const faturamentoAnterior =
       parseFloat(contribuinte.faturamento || '0') || 0;
@@ -1478,13 +1438,11 @@ export class NFSeService {
           },
         });
 
-        // Invalidar o cache do ano anterior
         const cacheKey = `faturamento-anual:${contribuinteId}:${anoAnterior}`;
         await this.redis.del(cacheKey);
       }
     }
 
-    // Registra a alteração no histórico, se necessário
     if (registrarHistorico && faturamentoAnterior !== faturamentoAcumulado) {
       const tipo =
         faturamentoAcumulado > faturamentoAnterior ? 'ADICAO' : 'SUBTRACAO';
@@ -1505,7 +1463,6 @@ export class NFSeService {
       });
     }
 
-    // Atualiza o contribuinte com o novo faturamento acumulado e a data do último reset
     await this.prisma.contribuinte.update({
       where: { id: contribuinteId },
       data: {
@@ -1514,7 +1471,6 @@ export class NFSeService {
       },
     });
 
-    // Invalidar o cache do ano atual
     const cacheKeyAtual = `faturamento-anual:${contribuinteId}:${anoAtual}`;
     await this.redis.del(cacheKeyAtual);
 
@@ -1560,7 +1516,6 @@ export class NFSeService {
         data: { faturamento: novoFaturamentoAnual.toString() },
       });
 
-      // Invalidar o cache do ano atual
       const cacheKey = `faturamento-anual:${contribuinteId}:${currentYear}`;
       await this.redis.del(cacheKey);
     } else {
@@ -1574,7 +1529,6 @@ export class NFSeService {
     }
   }
 
-  // Para administradores ajustarem o faturamento manualmente de contribuintes.
   async updateFaturamentoManual(
     contribuinteId: number,
     novoFaturamento: number,
@@ -1593,13 +1547,11 @@ export class NFSeService {
       const tipo =
         novoFaturamento > faturamentoAnterior ? 'ADICAO' : 'SUBTRACAO';
 
-      // Atualiza o faturamento do contribuinte
       await prisma.contribuinte.update({
         where: { id: contribuinteId },
         data: { faturamento: novoFaturamento.toString() },
       });
 
-      // Atualiza o faturamento anual
       const currentYear = new Date().getFullYear();
       const faturamentoAnual = await prisma.faturamentoAnual.findFirst({
         where: {
@@ -1614,12 +1566,10 @@ export class NFSeService {
           data: { faturamento: novoFaturamento.toString() },
         });
 
-        // Invalidar o cache do ano atual
         const cacheKey = `faturamento-anual:${contribuinteId}:${currentYear}`;
         await this.redis.del(cacheKey);
       }
 
-      // Registra a alteração no histórico
       await prisma.faturamentoHistorico.create({
         data: {
           contribuinteId,
