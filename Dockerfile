@@ -15,6 +15,7 @@ RUN apt-get update && apt-get install -y \
 # Copiar apenas os arquivos de dependências primeiro
 COPY package.json pnpm-lock.yaml ./
 COPY prisma ./prisma
+COPY public ./public
 
 # Instalar dependências, incluindo devDependencies
 RUN pnpm install --frozen-lockfile --dev
