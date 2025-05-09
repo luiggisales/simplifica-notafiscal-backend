@@ -141,7 +141,8 @@ enum StatusContribuinte {
 // Modelo de CnaesSecundarios (ajustado para remover o campo descricao)
 model CnaesSecundarios {
   id             Int          @id @default(autoincrement())
-  codigo         String // Apenas o código (ex.: "3299-0/04"), descrição vem da tabela Cnae
+  codigo         String // Apenas o código (ex.: "3299-0/04")
+  descricao      String
   contribuinteId Int
   contribuinte   Contribuinte @relation(fields: [contribuinteId], references: [id])
   createdAt      DateTime     @default(now())
@@ -375,4 +376,18 @@ enum StatusAssinatura {
   ACTIVE
   INACTIVE
   CANCELED
+}
+
+model Planos {
+  id             Int      @id @default(autoincrement())
+  tipo           String
+  titulo         String // Ex: 'Assinatura Gratuita', 'Assinatura Premium', 'Assinatura Profissional'
+  descricao      String // Ex: Perfeito para seus pequenos negócios , para empresas, profissionais e profissionais de negócios
+  valor          Decimal  @default(0)
+  itens          String[] // ["Até 15 notas fiscais", "Relatórios", "Suporte full"]
+  destaque       Boolean  @default(false)
+  ativo          Boolean  @default(true)
+  ordem_exibicao Int // para controlar a ordem ou "rank" de exibição
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 }

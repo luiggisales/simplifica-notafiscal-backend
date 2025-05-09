@@ -7,6 +7,11 @@ export class CreatePagamentoDto {
   @IsNotEmpty()
   contribuinteId: number;
 
+  @IsInt()
+  @Type(() => Number)
+  @IsNotEmpty()
+  planoId: number;
+
   // Ainda precisamos desses dados para criar a assinatura
   @IsEnum(['PIX', 'BOLETO', 'CREDIT_CARD'], {
     message: 'O tipo de pagamento deve ser PIX, BOLETO ou CREDIT_CARD',

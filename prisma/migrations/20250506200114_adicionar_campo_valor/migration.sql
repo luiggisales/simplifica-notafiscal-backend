@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Planos" ADD COLUMN     "valor" DECIMAL(65,30) NOT NULL DEFAULT 0;

@@ -10,6 +10,7 @@ import { MunicipioModule } from './models/municipio/municipio.module';
 import { NotificacaoScheduler } from './models/nota-fiscal/schedulers/notificacao.scheduler';
 import { NFSeModule } from './models/nota-fiscal/servico/nfse.module';
 import { PagamentoModule } from './models/pagamento/pagamento.module';
+import { PlanosModule } from './models/planos/planos.module';
 import { TomadorModule } from './models/tomador/tomador.module';
 import { UsuarioModule } from './models/usuario/usuario.module';
 import { NotificacaoModule } from './notificacao/notificacao.module';
@@ -35,6 +36,7 @@ import { RedisModule } from './redis/redis.module';
     NotificacaoModule,
     RedisModule,
     PagamentoModule,
+    PlanosModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService, NotificacaoScheduler],

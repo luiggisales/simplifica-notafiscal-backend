@@ -9,6 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { ContribuinteWithUsuario } from 'src/types/contribuinte-with-usuario';
 import { UsuarioWithContribuinte } from 'src/types/usuario-with-contribuinte';
 import { AsaasWebhook } from './dto/asaas-webhook.dto';
 import { CreatePagamentoDto } from './dto/create-pagamento.dto';
@@ -31,7 +32,6 @@ export class PagamentoService {
       : 'https://api.asaas.com/v3';
     this.webhookToken = this.config.get<string>('ASAAS_WEBHOOK_TOKEN')!;
     this.apiKey = this.config.get<string>('ASAAS_API_KEY')!;
-    this.mensalidade = this.config.get<number>('ASAAS_VALOR_MENSALIDADE')!;
   }
 
   private get axiosHeaders() {
@@ -44,7 +44,9 @@ export class PagamentoService {
     };
   }
 
-  private async criarClienteAsaas(contribuinte: any): Promise<string> {
+  private async criarClienteAsaas(
+    contribuinte: ContribuinteWithUsuario,
+  ): Promise<string> {
     try {
       const { data } = await axios.post(
         `${this.baseUrl}/customers`,
@@ -71,7 +73,11 @@ export class PagamentoService {
     }
   }
 
-  private async criarAssinatura(customerId: string, billingType: string) {
+  private async criarAssinatura(
+    customerId: string,
+    billingType: string,
+    value: number,
+  ) {
     try {
       const { data } = await axios.post(
         `${this.baseUrl}/subscriptions`,
@@ -79,7 +85,7 @@ export class PagamentoService {
           customer: customerId,
           billingType,
           cycle: 'MONTHLY',
-          value: this.mensalidade,
+          value,
           nextDueDate: new Date().toISOString().split('T')[0],
           description: 'Assinatura mensal do sistema',
         },
@@ -106,6 +112,14 @@ export class PagamentoService {
       throw new NotFoundException('Contribuinte não encontrado.');
     }
 
+    const plano = await this.prisma.planos.findUnique({
+      where: { id: dto.planoId },
+    });
+
+    if (!plano) {
+      throw new NotFoundException('Plano não encontrado.');
+    }
+
     const assinaturaAtiva = await this.prisma.assinatura.findFirst({
       where: {
         contribuinteId: dto.contribuinteId,
@@ -119,11 +133,38 @@ export class PagamentoService {
       );
     }
 
+    // 🔁 Lógica diferenciada para planos gratuitos
+    if (plano.valor.equals(0)) {
+      const assinaturaGratuita = await this.prisma.assinatura.create({
+        data: {
+          contribuinteId: dto.contribuinteId,
+          valor: 0,
+          ciclo: 'MONTHLY',
+          billingType: 'GRATUITO',
+          status: 'ACTIVE',
+          descricao: plano.titulo,
+          asaasId: `GRATUITO-${dto.contribuinteId}`,
+          nextDueDate: null,
+        },
+      });
+
+      return {
+        status: 'success',
+        message: 'Plano gratuito ativado com sucesso.',
+        subscriptionId: assinaturaGratuita.asaasId,
+      };
+    }
+
+    // 🧾 Para planos pagos, segue com fluxo normal
     const customerId =
       contribuinte.asaasCustomerId ||
       (await this.criarClienteAsaas(contribuinte));
 
-    const assinatura = await this.criarAssinatura(customerId, dto.billingType);
+    const assinatura = await this.criarAssinatura(
+      customerId,
+      dto.billingType,
+      Number(plano.valor),
+    );
 
     try {
       const { data } = await axios.get(
@@ -266,6 +307,19 @@ export class PagamentoService {
 
     if (!contribuinte?.asaasCustomerId) {
       throw new NotFoundException('Cliente Asaas não vinculado.');
+    }
+
+    // Se a assinatura for gratuita não realizar requisição para o asaas
+    const assinatura = await this.prisma.assinatura.findFirst({
+      where: { contribuinteId: contribuinte.id },
+      select: { valor: true },
+    });
+
+    if (assinatura?.valor === 0) {
+      return {
+        total: 0,
+        pagamentos: [],
+      };
     }
 
     const { data } = await axios.get(
