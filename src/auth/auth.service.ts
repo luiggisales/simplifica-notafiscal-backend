@@ -75,7 +75,6 @@ export class AuthService {
       email: usuario.email,
       role: usuario.role,
       e_contribuinte: usuario.e_contribuinte,
-      contribuinte: usuario.contribuinte || null,
     };
 
     // Gera o refresh token com base no payload
@@ -342,7 +341,6 @@ export class AuthService {
       email: usuario.email,
       role: usuario.role,
       e_contribuinte: usuario.e_contribuinte,
-      contribuinte: usuario.contribuinte || null,
     };
 
     return await this.jwtService.signAsync(payload);

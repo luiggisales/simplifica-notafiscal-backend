@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
-import { Contribuinte } from '@prisma/client';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../../prisma/prisma.service'; // Caso esteja utilizando Prisma
 
@@ -10,7 +9,6 @@ export interface JwtPayload {
   email: string;
   role: string;
   e_contribuinte: boolean;
-  contribuinte: Contribuinte | null;
   iat?: number;
   exp?: number;
 }
