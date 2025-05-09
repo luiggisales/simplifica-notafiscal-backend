@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   Prisma,
@@ -46,6 +46,7 @@ export interface ServicoParcial {
 
 @Injectable()
 export class NotaFiscalUtilsService {
+  private readonly logger = new Logger(NotaFiscalUtilsService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
@@ -427,7 +428,7 @@ export class NotaFiscalUtilsService {
         let aliquotaFederalSimples: number = 0;
         let aliquotaIssSimples: number = 0;
         if (regimeTributario === 'SIMPLES_NACIONAL') {
-          if (!faturamento) {
+          if (faturamento === null || faturamento === undefined) {
             throw new BadRequestException(
               'Faturamento é obrigatório para o Simples Nacional.',
             );
