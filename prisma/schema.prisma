@@ -368,6 +368,8 @@ model Assinatura {
   nextDueDate    DateTime?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
+  planoId        Int              @map("plano_id")
+  plano          Planos           @relation(fields: [planoId], references: [id])
 
   @@index([contribuinteId])
 }
@@ -379,15 +381,16 @@ enum StatusAssinatura {
 }
 
 model Planos {
-  id             Int      @id @default(autoincrement())
+  id             Int          @id @default(autoincrement())
   tipo           String
   titulo         String // Ex: 'Assinatura Gratuita', 'Assinatura Premium', 'Assinatura Profissional'
   descricao      String // Ex: Perfeito para seus pequenos negócios , para empresas, profissionais e profissionais de negócios
-  valor          Decimal  @default(0)
+  valor          Decimal      @default(0)
   itens          String[] // ["Até 15 notas fiscais", "Relatórios", "Suporte full"]
-  destaque       Boolean  @default(false)
-  ativo          Boolean  @default(true)
+  destaque       Boolean      @default(false)
+  ativo          Boolean      @default(true)
   ordem_exibicao Int // para controlar a ordem ou "rank" de exibição
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  Assinatura     Assinatura[]
 }

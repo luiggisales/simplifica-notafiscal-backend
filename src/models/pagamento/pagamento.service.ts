@@ -145,6 +145,7 @@ export class PagamentoService {
           descricao: plano.titulo,
           asaasId: `GRATUITO-${dto.contribuinteId}`,
           nextDueDate: null,
+          planoId: plano.id,
         },
       });
 
@@ -165,6 +166,22 @@ export class PagamentoService {
       dto.billingType,
       Number(plano.valor),
     );
+
+    await this.prisma.assinatura.create({
+      data: {
+        asaasId: assinatura.id,
+        contribuinteId: dto.contribuinteId,
+        valor: Number(plano.valor),
+        ciclo: 'MONTHLY',
+        billingType: dto.billingType,
+        status: assinatura.status,
+        descricao: assinatura.description,
+        nextDueDate: assinatura.nextDueDate
+          ? new Date(assinatura.nextDueDate)
+          : null,
+        planoId: plano.id,
+      },
+    });
 
     try {
       const { data } = await axios.get(
@@ -223,17 +240,25 @@ export class PagamentoService {
     };
 
     switch (event) {
-      case 'SUBSCRIPTION_CREATED':
+      case 'SUBSCRIPTION_CREATED': {
+        // Verifica se já existe uma assinatura com esse asaasId
+        const assinaturaExistente = await this.prisma.assinatura.findFirst({
+          where: { asaasId: subscription.id },
+          select: { planoId: true },
+        });
+
         await this.prisma.assinatura.upsert({
           where: { asaasId: subscription.id },
           create: {
             ...assinaturaData,
             asaasId: subscription.id,
             contribuinteId: contribuinte.id,
+            planoId: assinaturaExistente?.planoId || 0,
           },
           update: assinaturaData,
         });
         break;
+      }
 
       case 'SUBSCRIPTION_UPDATED':
         await this.prisma.assinatura.updateMany({
