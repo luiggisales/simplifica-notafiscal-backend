@@ -628,10 +628,10 @@ export class AuthService {
   }
 
   // Novo método para iniciar o processo de recuperação de senha
-  async initiatePasswordReset(cpfCnpj: string) {
-    const usuario = await this.usuarioService.findByCpfOrCnpj(cpfCnpj);
+  async initiatePasswordReset(email: string) {
+    const usuario = await this.usuarioService.findByEmail(email);
     if (!usuario || !usuario.email) {
-      throw new BadRequestException('CPF/CNPJ não encontrado.');
+      throw new BadRequestException('Usuário não encontrado.');
     }
 
     // Gerar um token de recuperação de senha
@@ -651,12 +651,9 @@ export class AuthService {
     const resetLink = `${this.configService.get<string>('BACKEND_URL')}/auth/reset-password?token=${resetToken}`;
     await this.usuarioService.sendPasswordResetEmail(usuario.email, resetLink);
 
-    // Mascarar o e-mail para retorno ao frontend
-    const maskedEmail = this.maskEmail(usuario.email);
-
     return {
       status: HttpStatus.OK,
-      message: `Um e-mail de recuperação foi enviado para ${maskedEmail}.`,
+      message: `Um e-mail de recuperação foi enviado para ${usuario.email}.`,
     };
   }
 
