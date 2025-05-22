@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aviso de Limite de Notas Fiscais</title>
+  <style>
+    body {
+      font-family: 'Arial', sans-serif;
+      background-color: #f4f4f9;
+      color: #333;
+      margin: 0;
+      padding: 0;
+      line-height: 1.6;
+    }
+
+    .container {
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 20px;
+      background-color: #fff;
+      border-radius: 8px;
+      box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+    }
+
+    .logo {
+      display: block;
+      margin: 0 auto 20px;
+      width: 150px;
+    }
+
+    h2 {
+      color: #4CAF50;
+      font-size: 24px;
+      text-align: center;
+    }
+
+    p {
+      font-size: 16px;
+      color: #555;
+      text-align: justify;
+    }
+
+    a {
+      color: #007BFF;
+      text-decoration: none;
+      font-weight: bold;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .footer {
+      margin-top: 30px;
+      font-size: 14px;
+      text-align: center;
+      color: #777;
+    }
+
+    .footer a {
+      color: #007BFF;
+    }
+
+    .footer a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <!-- Logo da aplicação -->
+    <img src="{{frontendUrl}}/simplifica-nota-fiscal.png" alt="Simplifica Nota Fiscal" class="logo" />
+
+    <h2>Olá, {{nome}}!</h2>
+
+    <p>{{mensagem}}</p>
+
+    <p>Para gerenciar seu plano ou atualizar suas informações, acesse: <a href="{{frontendUrl}}">{{frontendUrl}}</a></p>
+
+    <div class="footer">
+      <p>Atenciosamente,<br><strong>Equipe Simplifica Nota Fiscal</strong></p>
+    </div>
+  </div>
+
+</body>
+</html>

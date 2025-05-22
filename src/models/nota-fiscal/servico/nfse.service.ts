@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-misused-promises */
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import { InjectRedis } from '@nestjs-modules/ioredis';
 import {
@@ -13,6 +14,7 @@ import {
   Prisma,
   Role,
   StatusAssinatura,
+  TipoNotificacao,
   Usuario,
 } from '@prisma/client';
 import Redis from 'ioredis';
@@ -103,29 +105,93 @@ export class NFSeService {
         createNotaFiscalServicoDto.contribuinteId,
       );
 
-      const numeroNotasEmitidas = await prisma.notaFiscal.count({
+      // Buscar a assinatura ativa e o plano associado
+      const assinaturaAtiva = await prisma.assinatura.findFirst({
         where: {
           contribuinteId: contribuinte.id,
-          status: 'EMITIDA',
+          status: StatusAssinatura.ACTIVE,
+        },
+        include: {
+          plano: true,
         },
       });
 
-      if (
-        numeroNotasEmitidas >=
-        this.configService.get('ASAAS_LIMITE_GRATUITO_NOTAS')!
-      ) {
-        const assinaturaAtiva = await prisma.assinatura.findFirst({
+      // Se não houver assinatura ativa, verificar se existe uma assinatura gratuita
+      if (!assinaturaAtiva) {
+        const assinaturaGratuita = await prisma.assinatura.findFirst({
           where: {
             contribuinteId: contribuinte.id,
+            asaasId: { startsWith: 'GRATUITO-' },
             status: StatusAssinatura.ACTIVE,
           },
         });
 
-        if (!assinaturaAtiva) {
+        if (!assinaturaGratuita) {
           throw new BadRequestException(
-            'Você atingiu o limite de 15 notas fiscais gratuitas. Para continuar emitindo, é necessário assinar o sistema.',
+            'Nenhuma assinatura ativa encontrada. Por favor, assine um plano para emitir notas fiscais.',
           );
         }
+      }
+
+      // Contar o número de notas emitidas no período atual (ex.: último mês)
+      const startOfMonth = new Date();
+      startOfMonth.setDate(1);
+      startOfMonth.setHours(0, 0, 0, 0);
+
+      const numeroNotasEmitidas = await prisma.notaFiscal.count({
+        where: {
+          contribuinteId: contribuinte.id,
+          status: 'EMITIDA',
+          createdAt: {
+            gte: startOfMonth,
+          },
+        },
+      });
+
+      // Definir limiteNotas: 0 para ilimitado, valor do plano se existir, ou null se não houver plano
+      const limiteNotas =
+        assinaturaAtiva?.plano?.limiteNotas ?? (assinaturaAtiva ? 0 : null);
+      if (limiteNotas === null) {
+        throw new BadRequestException(
+          'Limite de notas não definido. Contate o suporte.',
+        );
+      }
+
+      // Calcular percentual de uso apenas se houver limite definido (> 0)
+      const percentualUso =
+        limiteNotas > 0 ? (numeroNotasEmitidas / limiteNotas) * 100 : 0;
+
+      // Verificar se está próximo do limite (80% e 90%) apenas se houver limite
+      if (
+        limiteNotas > 0 &&
+        percentualUso >= 80 &&
+        !this.isNotified(contribuinte.id, 'LIMITE_80')
+      ) {
+        const mensagem = `Atenção: Você atingiu 80% do limite de ${limiteNotas} notas fiscais no seu plano (${assinaturaAtiva?.plano?.titulo || 'Gratuito'}). Restam ${limiteNotas - numeroNotasEmitidas} notas. Considere atualizar seu plano.`;
+        await this.enviarNotificacaoLimite(
+          contribuinte.id,
+          mensagem,
+          'LIMITE_80',
+        );
+      }
+      if (
+        limiteNotas > 0 &&
+        percentualUso >= 90 &&
+        !this.isNotified(contribuinte.id, 'LIMITE_90')
+      ) {
+        const mensagem = `Aviso Urgente: Você atingiu 90% do limite de ${limiteNotas} notas fiscais no seu plano (${assinaturaAtiva?.plano?.titulo || 'Gratuito'}). Restam ${limiteNotas - numeroNotasEmitidas} notas. Atualize seu plano para evitar interrupções.`;
+        await this.enviarNotificacaoLimite(
+          contribuinte.id,
+          mensagem,
+          'LIMITE_90',
+        );
+      }
+
+      // Bloquear emissão se exceder o limite (exceto se limite for 0)
+      if (limiteNotas > 0 && numeroNotasEmitidas >= limiteNotas) {
+        throw new BadRequestException(
+          `Você atingiu o limite de ${limiteNotas} notas fiscais para o seu plano (${assinaturaAtiva?.plano?.titulo || 'Gratuito'}). Para continuar emitindo, atualize seu plano.`,
+        );
       }
 
       const tomador = await prisma.tomador.findUnique({
@@ -279,7 +345,7 @@ export class NFSeService {
             aliquota: s.aliquota,
           })),
           contribuinte.regime_tributario,
-          faturamentoAtualAnual, // Passa o faturamento do ano atual
+          faturamentoAtualAnual,
           createNotaFiscalServicoDto.issRetido || false,
           createNotaFiscalServicoDto.pisRetido || false,
           createNotaFiscalServicoDto.cofinsRetido || false,
@@ -527,8 +593,61 @@ export class NFSeService {
         },
         faturamentoUltimos12Meses: novoFaturamento.toFixed(2),
         alertaFaturamento,
+        notasEmitidas: numeroNotasEmitidas + 1,
+        limiteNotas,
       };
     });
+  }
+
+  private async isNotified(
+    contribuinteId: number,
+    tipoNotificacao: string,
+  ): Promise<boolean> {
+    const notificacao = await this.prisma.notificacao.findFirst({
+      where: {
+        contribuinteId,
+        tipo: tipoNotificacao as TipoNotificacao,
+        dataNotificacao: {
+          gte: new Date(new Date().setDate(new Date().getDate() - 7)), // Última semana
+        },
+      },
+    });
+    return !!notificacao;
+  }
+
+  private async enviarNotificacaoLimite(
+    contribuinteId: number,
+    mensagem: string,
+    tipo: string,
+  ) {
+    const contribuinte = await this.prisma.contribuinte.findUnique({
+      where: { id: contribuinteId },
+      include: { Usuario: true },
+    });
+
+    if (!contribuinte) {
+      throw new NotFoundException('Contribuinte não encontrado.');
+    }
+
+    await this.notificacaoService.criarNotificacao(
+      contribuinteId,
+      tipo as TipoNotificacao,
+      mensagem,
+    );
+
+    const email = contribuinte.Usuario?.email;
+    if (email) {
+      await this.emailQueueService.addEmailJob({
+        to: email,
+        subject: `Aviso de Limite de Notas Fiscais`,
+        template: './alerta-limite-notas',
+        context: {
+          nome: contribuinte.nome,
+          mensagem,
+          frontendUrl: this.configService.get<string>('FRONTEND_URL'),
+        },
+      });
+    }
   }
 
   async findAll(
@@ -889,6 +1008,32 @@ export class NFSeService {
     const endOfLastPeriod = new Date(year, month, 0);
     endOfLastPeriod.setHours(23, 59, 59, 999);
 
+    // Buscar a assinatura ativa e o plano associado
+    const assinaturaAtiva = await this.prisma.assinatura.findFirst({
+      where: {
+        contribuinteId,
+        status: 'ACTIVE',
+      },
+      include: {
+        plano: true,
+      },
+    });
+
+    // Contar notas emitidas no período (mês atual ou selecionado)
+    const notasEmitidas = await this.prisma.notaFiscal.count({
+      where: {
+        contribuinteId,
+        status: 'EMITIDA',
+        dataEmissao: {
+          gte: startOfPeriod,
+          lte: endOfPeriod,
+        },
+      },
+    });
+
+    // Obter o limite de notas do plano
+    const limiteNotas = assinaturaAtiva?.plano?.limiteNotas || null;
+
     const currentPeriod = await this.prisma.$queryRaw<
       {
         totalNotasEmitidas: string;
@@ -942,6 +1087,20 @@ export class NFSeService {
     const lastEmReais = Number(last.totalEmReais) || 0;
     const lastNotasCanceladas = Number(last.totalNotasCanceladas) || 0;
 
+    // Calcular a média de valor por nota para o período atual e anterior
+    const mediaValorAtual =
+      totalNotasEmitidas > 0 ? totalEmReais / totalNotasEmitidas : 0;
+    const mediaValorAnterior =
+      lastNotasEmitidas > 0 ? lastEmReais / lastNotasEmitidas : 0;
+
+    // Calcular a tendência da média
+    const tendenciaMediaValor =
+      mediaValorAtual > mediaValorAnterior
+        ? 1
+        : mediaValorAtual < mediaValorAnterior
+          ? -1
+          : 0;
+
     return {
       totalNotasEmitidas,
       totalEmReais,
@@ -950,6 +1109,9 @@ export class NFSeService {
       tendenciaValorTotal: totalEmReais > lastEmReais ? 1 : -1,
       tendenciaNotasCanceladas:
         totalNotasCanceladas > lastNotasCanceladas ? 1 : -1,
+      notasEmitidas,
+      limiteNotas,
+      tendenciaMediaValor,
     };
   }
 
@@ -1351,6 +1513,61 @@ export class NFSeService {
     await this.redis.set(cacheKey, JSON.stringify(response), 'EX', 3600);
 
     return response;
+  }
+
+  async getLimitUsage(
+    contribuinteId: number,
+    usuario: UsuarioWithContribuinte,
+  ) {
+    await this.verificarContribuinte(usuario, contribuinteId);
+
+    if (
+      usuario.role === 'CONTRIBUINTE' &&
+      usuario.contribuinteId !== contribuinteId
+    ) {
+      throw new ForbiddenException(
+        'Você não tem permissão para acessar este contribuinte',
+      );
+    }
+
+    // Buscar a assinatura ativa e o plano associado
+    const assinaturaAtiva = await this.prisma.assinatura.findFirst({
+      where: {
+        contribuinteId,
+        status: 'ACTIVE',
+      },
+      include: {
+        plano: true,
+      },
+    });
+
+    this.logger.log(`Assinatura ativa: ${JSON.stringify(assinaturaAtiva)}`);
+
+    // Definir o período (mês atual)
+    const today = new Date();
+    const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    const endOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    endOfMonth.setHours(23, 59, 59, 999);
+
+    // Contar notas emitidas no mês atual
+    const notasEmitidas = await this.prisma.notaFiscal.count({
+      where: {
+        contribuinteId,
+        status: 'EMITIDA',
+        dataEmissao: {
+          gte: startOfMonth,
+          lte: endOfMonth,
+        },
+      },
+    });
+
+    // Obter o limite de notas do plano
+    const limiteNotas = assinaturaAtiva?.plano?.limiteNotas ?? null;
+
+    return {
+      notasEmitidas,
+      limiteNotas,
+    };
   }
 
   async resetFaturamento(

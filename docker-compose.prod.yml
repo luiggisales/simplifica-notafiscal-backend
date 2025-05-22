@@ -11,7 +11,7 @@ services:
       - .env
     depends_on:
       - redis
-      - mailpit
+#      - mailpit
     networks:
       - backend_simplifica_network
     deploy:
@@ -20,6 +20,22 @@ services:
           cpus: '0.5'  # Limita o uso da vCPU (50% de 1 vCPU)
         reservations:
           cpus: '0.25'  # Garante pelo menos 0.25 vCPU (25%) de reserva para o container
+
+  simplifica_nota_fiscal_database:
+    image: postgres:latest
+    container_name: simplifica_nota_fiscal_database
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_PORT: 5432
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    networks:
+      - backend_simplifica_network
 
   redis:
     image: redis:latest
@@ -40,26 +56,10 @@ services:
     networks:
       - backend_simplifica_network
 
-  mailpit:
-    image: axllent/mailpit:latest
-    container_name: mailpit
-    ports:
-      - "1025:1025"
-      - "8025:8025"
-    env_file:
-      - .env
-    environment:
-      - MP_SMTP_AUTH_ACCEPT_ANY=1
-      - MP_SMTP_AUTH_ALLOW_INSECURE=1
-    volumes:
-      - mailpit_data:/data
-    networks:
-      - backend_simplifica_network
-    restart: always
-
 networks:
   backend_simplifica_network:
     driver: bridge
 
 volumes:
   mailpit_data:
+  db_data:
