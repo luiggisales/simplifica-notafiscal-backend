@@ -165,7 +165,7 @@ export class AuthController {
   @IsPublic()
   async forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto) {
     return await this.authService.initiatePasswordReset(
-      forgotPasswordDto.cpfCnpj,
+      forgotPasswordDto.email,
     );
   }
 
