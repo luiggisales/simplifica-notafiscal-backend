@@ -218,4 +218,13 @@ export class NFSeController {
   async findOne(@Param('id', ParseIntPipe) id: number) {
     return await this.nfseService.findOne(id);
   }
+
+  @Get('contribuinte/:contribuinteId/limite-uso')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  async getLimitUsage(
+    @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
+  ) {
+    return this.nfseService.getLimitUsage(contribuinteId, usuario);
+  }
 }

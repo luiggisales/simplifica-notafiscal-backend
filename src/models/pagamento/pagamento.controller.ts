@@ -5,8 +5,9 @@ import {
   Get,
   Headers,
   Param,
-  ParseIntPipe,
   Post,
+  Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
@@ -18,6 +19,8 @@ import { UsuarioWithContribuinte } from 'src/types/usuario-with-contribuinte';
 import { UsuarioDecorator } from '../nota-fiscal/decorator/usuario.decorator';
 import { AsaasWebhook } from './dto/asaas-webhook.dto';
 import { CreatePagamentoDto } from './dto/create-pagamento.dto';
+import { GetMySubscriptionsQueryDto } from './dto/get-my-subscriptions.dto';
+import { UpdateAssinaturaDto } from './dto/update-assinatura.dto';
 import { UpdateCartaoDto } from './dto/update-cartao.dto';
 import { PagamentoService } from './pagamento.service';
 
@@ -36,24 +39,44 @@ export class PagamentoController {
   @RoleDecorator(Role.CONTRIBUINTE)
   async getMySubscriptions(
     @UsuarioDecorator() usuario: UsuarioWithContribuinte,
+    @Query() query: GetMySubscriptionsQueryDto,
   ) {
-    return await this.pagamentoService.getMySubscriptions(usuario);
+    return await this.pagamentoService.getMySubscriptions(usuario, query);
   }
 
-  @Delete('cancelar-assinatura/:id')
+  @Get('minha-assinatura')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.CONTRIBUINTE)
-  async cancelSubscription(@Param('id', ParseIntPipe) id: number) {
-    return await this.pagamentoService.cancelSubscription(id);
+  async getMySubscription(
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
+  ) {
+    return await this.pagamentoService.getMySubscription(usuario);
   }
 
-  @Get('historico-assinaturas')
+  @Delete('cancelar-assinatura/:asaasId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.CONTRIBUINTE)
+  async cancelSubscription(@Param('asaasId') asaasId: string) {
+    return await this.pagamentoService.cancelSubscription(asaasId);
+  }
+
+  @Get('historico-pagamentos')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleDecorator(Role.CONTRIBUINTE)
   async getMySubscriptionsHistory(
     @UsuarioDecorator() usuario: UsuarioWithContribuinte,
   ) {
     return await this.pagamentoService.getMySubscriptionsHistory(usuario);
+  }
+
+  @Put('atualizar-assinatura')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.CONTRIBUINTE)
+  async updateSubscription(
+    @UsuarioDecorator() usuario: UsuarioWithContribuinte,
+    @Body() dto: UpdateAssinaturaDto,
+  ) {
+    return await this.pagamentoService.updateSubscription(usuario, dto);
   }
 
   @Post('atualizar-cartao/:asaasId')
@@ -64,6 +87,13 @@ export class PagamentoController {
     @Body() dto: UpdateCartaoDto,
   ) {
     return await this.pagamentoService.updateCreditCard(asaasId, dto);
+  }
+
+  @Get('status-assinatura/:asaasId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RoleDecorator(Role.CONTRIBUINTE)
+  async getSubscriptionStatus(@Param('asaasId') asaasId: string) {
+    return await this.pagamentoService.getSubscriptionStatus(asaasId);
   }
 
   @IsPublic()

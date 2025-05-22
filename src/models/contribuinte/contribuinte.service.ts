@@ -12,6 +12,7 @@ import { MunicipioService } from '../municipio/municipio.service';
 import { CreateContribuinteDto } from './dto/create-contribuinte.dto';
 
 import { UploadService } from 'src/upload/upload.service';
+import { PagamentoService } from '../pagamento/pagamento.service';
 import {
   UpdateContribuinteDto,
   UpdatePerfilDto,
@@ -23,49 +24,59 @@ export class ContribuinteService {
     private readonly prisma: PrismaService,
     private readonly municipioService: MunicipioService,
     private readonly uploadService: UploadService,
+    private readonly pagamentoService: PagamentoService,
   ) {}
+
+  private async criarPlanoGratuito(contribuinteId: number) {
+    // Valide se já possui plano antes de criar
+    const planoExistente = await this.prisma.assinatura.findFirst({
+      where: { contribuinteId },
+    });
+
+    if (planoExistente) {
+      console.log('Contribuinte já possui plano, ignorando criação de grátis.');
+      return;
+    }
+
+    await this.pagamentoService.create({
+      billingType: 'PIX', // Ignorado se for plano grátis
+      planoId: 1, // ID do plano gratuito
+      contribuinteId,
+    });
+  }
 
   async create(
     usuarioId: number,
     createContribuinteDto: CreateContribuinteDto,
     logo?: Express.Multer.File,
   ) {
-    // Validar se o usuário já possui um contribuinte
     const usuario = await this.prisma.usuario.findUnique({
       where: { id: usuarioId },
       include: { contribuinte: true },
     });
 
-    if (!usuario) {
-      throw new BadRequestException('Usuário não encontrado');
-    }
-
-    if (usuario.contribuinte) {
+    if (!usuario) throw new BadRequestException('Usuário não encontrado');
+    if (usuario.contribuinte)
       throw new BadRequestException('Usuário já possui um contribuinte');
-    }
 
-    // Validar se o contribuinte já existe
     const contribuinteExistente = await this.prisma.contribuinte.findUnique({
       where: { cnpj_cpf: createContribuinteDto.cnpj_cpf },
     });
 
-    if (contribuinteExistente) {
+    if (contribuinteExistente)
       throw new BadRequestException('Contribuinte já cadastrado');
-    }
 
     const municipio = await this.municipioService.findByCodigoIbge(
       createContribuinteDto.codigo_ibge.toString(),
     );
 
-    if (!municipio) {
+    if (!municipio)
       throw new NotFoundException(
         `Município com código IBGE ${createContribuinteDto.codigo_ibge} não encontrado`,
       );
-    }
 
-    return await this.prisma.$transaction(async (prisma) => {
-      // Criar o contribuinte primeiro, sem a logo
-      const novoContribuinte = await prisma.contribuinte.create({
+    const novoContribuinte = await this.prisma.$transaction(async (tx) => {
+      const contribuinteCriado = await tx.contribuinte.create({
         data: {
           nome: createContribuinteDto.nome,
           razao_social: createContribuinteDto.razao_social,
@@ -98,47 +109,58 @@ export class ContribuinteService {
             connect: { id: usuarioId },
           },
         },
-        include: { CnaesSecundarios: true, municipio: true },
+        include: {
+          CnaesSecundarios: true,
+          municipio: true,
+        },
       });
 
-      // Fazer o upload da logo para o S3, se fornecida, usando o contribuinteId
-      let key_aws: string | null = null;
-      let name_file: string | null = null;
       if (logo) {
-        key_aws = await this.uploadService.uploadLogo(
+        const key_aws = await this.uploadService.uploadLogo(
           logo,
-          novoContribuinte.id,
+          contribuinteCriado.id,
         );
-        name_file = logo.originalname;
 
-        // Atualizar o contribuinte com os dados da logo
-        await prisma.contribuinte.update({
-          where: { id: novoContribuinte.id },
+        await tx.contribuinte.update({
+          where: { id: contribuinteCriado.id },
           data: {
             key_aws,
-            name_file,
+            name_file: logo.originalname,
           },
         });
       }
 
-      // Atualizar o status do usuário
-      await prisma.usuario.update({
+      await tx.usuario.update({
         where: { id: usuarioId },
-        data: { isContribuinteCadastroCompleto: true, e_contribuinte: true },
+        data: {
+          isContribuinteCadastroCompleto: true,
+          e_contribuinte: true,
+        },
       });
 
-      // Retornar o contribuinte com os dados atualizados
-      const contribuinteAtualizado = await prisma.contribuinte.findUnique({
-        where: { id: novoContribuinte.id },
+      return tx.contribuinte.findUnique({
+        where: { id: contribuinteCriado.id },
         include: { CnaesSecundarios: true, municipio: true },
       });
-
-      return {
-        message: 'Contribuinte criado com sucesso!',
-        status: HttpStatus.CREATED,
-        data: contribuinteAtualizado,
-      };
     });
+
+    try {
+      if (novoContribuinte) {
+        await this.criarPlanoGratuito(novoContribuinte.id);
+      }
+    } catch (error) {
+      // Logar erro e continuar, já que o plano é gratuito
+      console.error(
+        `Erro ao criar plano gratuito para contribuinte ${novoContribuinte?.id}:`,
+        error,
+      );
+    }
+
+    return {
+      message: 'Contribuinte criado com sucesso!',
+      status: HttpStatus.CREATED,
+      data: novoContribuinte,
+    };
   }
 
   async findAll(

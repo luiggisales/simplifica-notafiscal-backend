@@ -37,6 +37,10 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('Acesso Negado: Usuário não encontrado.');
     }
 
+    if (!requiredRoles || requiredRoles.length === 0) {
+      return true; // Nenhum papel exigido
+    }
+
     if (requiredRoles.includes(usuario.role)) {
       return true;
     }

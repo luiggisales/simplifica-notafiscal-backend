@@ -1,13 +1,20 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   Prisma,
   RegimeTributario,
+  StatusAssinatura,
   TipoNotaFiscal,
   TipoRecolhimento,
   Usuario,
 } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { UsuarioWithContribuinte } from 'src/types/usuario-with-contribuinte';
 import { FAIXAS_SIMPLES_NACIONAL } from './data/faixas-simples-nacional';
 import { SERVICOS_COM_RETENCAO_INSS } from './data/servicos-retencao-inss';
 
@@ -679,6 +686,49 @@ export class NotaFiscalUtilsService {
       valida: true,
       frontendUrl: this.configService.get<string>('FRONTEND_URL'),
       mensagem: 'Nota Fiscal válida.',
+    };
+  }
+
+  async getNotasInfo(usuario: UsuarioWithContribuinte) {
+    const contribuinte = await this.prisma.contribuinte.findFirst({
+      where: {
+        Usuario: {
+          id: usuario.id,
+        },
+      },
+      include: { Usuario: true },
+    });
+
+    if (!contribuinte) {
+      throw new NotFoundException('Contribuinte não encontrado.');
+    }
+
+    const assinaturaAtiva = await this.prisma.assinatura.findFirst({
+      where: {
+        contribuinteId: contribuinte.id,
+        status: StatusAssinatura.ACTIVE,
+      },
+      include: { plano: true },
+    });
+
+    const startOfMonth = new Date();
+    startOfMonth.setDate(1);
+    startOfMonth.setHours(0, 0, 0, 0);
+
+    const numeroNotasEmitidas = await this.prisma.notaFiscal.count({
+      where: {
+        contribuinteId: contribuinte.id,
+        status: 'EMITIDA',
+        createdAt: {
+          gte: startOfMonth,
+        },
+      },
+    });
+
+    return {
+      notasEmitidas: numeroNotasEmitidas,
+      limiteNotas: assinaturaAtiva?.plano?.limiteNotas ?? 15,
+      plano: assinaturaAtiva?.plano ?? null,
     };
   }
 }

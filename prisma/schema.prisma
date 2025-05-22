@@ -338,6 +338,8 @@ enum TipoNotificacao {
   NOTA_EMITIDA
   NOTA_CANCELADA
   GERAL
+  LIMITE_80 // Limite de 80% para controle do plano
+  LIMITE_90 // Limite de 90% para controle do plano
 }
 
 model FaturamentoHistorico {
@@ -366,6 +368,7 @@ model Assinatura {
   status         StatusAssinatura // Ex: 'ACTIVE', 'INACTIVE', 'CANCELED'
   descricao      String?
   nextDueDate    DateTime?
+  paymentLink    String? // Novo campo para armazenar o link de pagamento (ex.: bankSlipUrl ou pixQrCode)
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   planoId        Int              @map("plano_id")
@@ -375,6 +378,7 @@ model Assinatura {
 }
 
 enum StatusAssinatura {
+  PENDING
   ACTIVE
   INACTIVE
   CANCELED
@@ -385,8 +389,9 @@ model Planos {
   tipo           String
   titulo         String // Ex: 'Assinatura Gratuita', 'Assinatura Premium', 'Assinatura Profissional'
   descricao      String // Ex: Perfeito para seus pequenos negócios , para empresas, profissionais e profissionais de negócios
-  valor          Decimal      @default(0)
+  valor          Decimal      @default(0) @db.Decimal(10, 2) // Definir precisão de 2 casas decimais
   itens          String[] // ["Até 15 notas fiscais", "Relatórios", "Suporte full"]
+  limiteNotas    Int          @default(0) // Novo campo para limite de notas fiscais (0 = ilimitado)
   destaque       Boolean      @default(false)
   ativo          Boolean      @default(true)
   ordem_exibicao Int // para controlar a ordem ou "rank" de exibição
