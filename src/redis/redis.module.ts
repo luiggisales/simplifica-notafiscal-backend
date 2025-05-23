@@ -1,12 +1,13 @@
-import { RedisModule as IORedisModule } from '@nestjs-modules/ioredis';
-import { Logger, Module } from '@nestjs/common';
+import { Global, Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import Redis from 'ioredis'; // Importar o ioredis para criar o cliente manualmente
 
+@Global() // Torna o módulo global para evitar importações repetidas
 @Module({
-  imports: [
-    IORedisModule.forRootAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
+  imports: [ConfigModule.forRoot()],
+  providers: [
+    {
+      provide: 'REDIS_CLIENT',
       useFactory: (configService: ConfigService) => {
         const logger = new Logger('RedisModule');
 
@@ -34,47 +35,48 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
           logger.log('Autenticação do Redis desabilitada.');
         }
 
-        return {
-          type: 'single',
-          options: {
-            host,
-            port,
-            db,
-            password: password || undefined,
-            connectTimeout: 10000,
-            maxRetriesPerRequest: 3,
-            retryStrategy: (times: number) => {
-              if (times > 10) {
-                logger.error(
-                  'Máximo de tentativas de reconexão atingido. Desistindo.',
-                );
-                return null;
-              }
-              return 2000;
-            },
-            reconnectOnError: (err: Error) => {
-              logger.error(`Erro de conexão com o Redis: ${err.message}`);
-              return true;
-            },
+        // Cria o cliente Redis
+        const client = new Redis({
+          host,
+          port,
+          db,
+          password: password || undefined,
+          connectTimeout: 10000,
+          maxRetriesPerRequest: 3,
+          retryStrategy: (times: number) => {
+            if (times > 10) {
+              logger.error(
+                'Máximo de tentativas de reconexão atingido. Desistindo.',
+              );
+              return null;
+            }
+            return 2000;
           },
-          onClientCreated: (client) => {
-            client.on('connect', () => {
-              logger.log('Conexão com o Redis estabelecida com sucesso.');
-            });
-            client.on('error', (err) => {
-              logger.error(`Erro no cliente Redis: ${err.message}`);
-            });
-            client.on('ready', () => {
-              logger.log('Redis está pronto para uso.');
-            });
-            client.on('end', () => {
-              logger.warn('Conexão com o Redis encerrada.');
-            });
+          reconnectOnError: (err: Error) => {
+            logger.error(`Erro de conexão com o Redis: ${err.message}`);
+            return true;
           },
-        };
+        });
+
+        // Adiciona eventos de monitoramento
+        client.on('connect', () => {
+          logger.log('Conexão com o Redis estabelecida com sucesso.');
+        });
+        client.on('error', (err) => {
+          logger.error(`Erro no cliente Redis: ${err.message}`);
+        });
+        client.on('ready', () => {
+          logger.log('Redis está pronto para uso.');
+        });
+        client.on('end', () => {
+          logger.warn('Conexão com o Redis encerrada.');
+        });
+
+        return client;
       },
-    }),
+      inject: [ConfigService],
+    },
   ],
-  exports: [IORedisModule],
+  exports: ['REDIS_CLIENT'], // Exporta o cliente Redis para outros módulos
 })
 export class RedisModule {}

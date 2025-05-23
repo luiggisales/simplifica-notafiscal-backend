@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-misused-promises */
 /* eslint-disable @typescript-eslint/no-unsafe-return */
-import { InjectRedis } from '@nestjs-modules/ioredis';
 import {
   BadRequestException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -44,7 +44,7 @@ export class NFSeService {
     private readonly notificacaoService: NotificacaoService,
     private readonly configService: ConfigService,
     private readonly uploadService: UploadService,
-    @InjectRedis() private readonly redis: Redis,
+    @Inject('REDIS_CLIENT') private readonly redis: Redis,
   ) {}
 
   private verificarUsuarioContribuinte(usuario: UsuarioWithContribuinte) {
@@ -834,6 +834,32 @@ export class NFSeService {
       where.status = situacao;
     }
 
+    const cacheKey = `nfse:${contribuinteId}:${JSON.stringify({
+      page,
+      pageSize,
+      search,
+      dataInicio,
+      dataFim,
+      situacao,
+      orderBy,
+      orderDirection,
+    })}`;
+    let cachedResult: string | null = null;
+
+    try {
+      cachedResult = await this.redis.get(cacheKey);
+      if (cachedResult) {
+        this.logger.log(`Cache hit for ${cacheKey}`);
+        return JSON.parse(cachedResult);
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to fetch from Redis: ${(error as Error).message}`,
+      );
+    }
+
+    this.logger.log(`Cache miss for ${cacheKey}`);
+
     const notasFiscais = await this.prisma.notaFiscal.findMany({
       where,
       skip,
@@ -863,13 +889,24 @@ export class NFSeService {
 
     const totalPages = Math.ceil(total / pageSize);
 
-    return {
+    const result = {
       data: notasFiscais,
       total,
       totalPages,
       currentPage: page,
       pageSize,
     };
+
+    try {
+      await this.redis.setex(cacheKey, 3600, JSON.stringify(result));
+      this.logger.log(`Cache definido para ${cacheKey}`);
+    } catch (error) {
+      this.logger.error(
+        `Falha ao definir o cache no Redis: ${(error as Error).message}`,
+      );
+    }
+
+    return result;
   }
 
   async findByChaveAcesso(
