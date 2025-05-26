@@ -6,6 +6,7 @@ import {
 import { Prisma, Tomador } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateTomadorDto } from './dto/create-tomador.dto';
+import { GetMyTomadoresQueryDto } from './dto/get-tomador.dto';
 
 @Injectable()
 export class TomadorService {
@@ -117,9 +118,100 @@ export class TomadorService {
     });
   }
 
-  async findAllByContribuinte(contribuinteId: number): Promise<Tomador[]> {
-    return this.prisma.tomador.findMany({
-      where: { contribuinteId },
+  async findAllByContribuinte(
+    contribuinteId: number,
+    query: GetMyTomadoresQueryDto,
+  ): Promise<{
+    data: Tomador[];
+    total: number;
+    totalPages: number;
+    currentPage: number;
+    pageSize: number;
+  }> {
+    const {
+      page = 1,
+      pageSize = 10,
+      search,
+      dataInicio,
+      dataFim,
+      cpf_cnpj,
+      razao_social,
+      nome,
+      tipo_pessoa,
+      orderBy = 'createdAt',
+      orderDirection = 'desc',
+    } = query;
+
+    const skip = (page - 1) * pageSize;
+
+    // Validação de dataInicio e dataFim
+    if (dataInicio && dataFim && new Date(dataInicio) > new Date(dataFim)) {
+      throw new BadRequestException(
+        'dataInicio não pode ser maior que dataFim',
+      );
+    }
+
+    const where: Prisma.TomadorWhereInput = {
+      contribuinteId,
+    };
+
+    // Filtros específicos
+    if (cpf_cnpj) {
+      where.cpf_cnpj = { contains: cpf_cnpj, mode: 'insensitive' };
+    }
+
+    if (razao_social) {
+      where.razao_social = { contains: razao_social, mode: 'insensitive' };
+    }
+
+    if (nome) {
+      where.nome = { contains: nome, mode: 'insensitive' };
+    }
+
+    if (tipo_pessoa) {
+      where.tipo_pessoa = tipo_pessoa;
+    }
+
+    // Filtro de data
+    if (dataInicio || dataFim) {
+      where.createdAt = {};
+      if (dataInicio) {
+        where.createdAt.gte = new Date(dataInicio);
+      }
+      if (dataFim) {
+        where.createdAt.lte = new Date(dataFim);
+      }
+    }
+
+    // Filtro de busca geral (search)
+    if (search) {
+      const trimmedSearch = search.trim();
+      if (trimmedSearch) {
+        where.OR = [
+          { cpf_cnpj: { contains: trimmedSearch, mode: 'insensitive' } },
+          { razao_social: { contains: trimmedSearch, mode: 'insensitive' } },
+          { nome: { contains: trimmedSearch, mode: 'insensitive' } },
+        ];
+      }
+    }
+
+    // Ordenação
+    const validOrderFields = [
+      'id',
+      'cpf_cnpj',
+      'razao_social',
+      'nome',
+      'createdAt',
+      'updatedAt',
+    ];
+    const orderField = validOrderFields.includes(orderBy)
+      ? orderBy
+      : 'createdAt';
+
+    const tomadores = await this.prisma.tomador.findMany({
+      where,
+      skip,
+      take: Number(pageSize),
       select: {
         id: true,
         cpf_cnpj: true,
@@ -140,6 +232,21 @@ export class TomadorService {
         createdAt: true,
         updatedAt: true,
       },
+      orderBy: {
+        [orderField]: orderDirection,
+      },
     });
+
+    const total = await this.prisma.tomador.count({ where });
+
+    const totalPages = Math.ceil(total / pageSize);
+
+    return {
+      data: tomadores,
+      total,
+      totalPages,
+      currentPage: page,
+      pageSize,
+    };
   }
 }

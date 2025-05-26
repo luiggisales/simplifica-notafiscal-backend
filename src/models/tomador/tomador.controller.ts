@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Param,
   ParseIntPipe,
   Post,
   Query,
@@ -16,6 +17,7 @@ import { RoleDecorator } from 'src/auth/decorators/role.decorator';
 import { JwtAuthGuard } from 'src/auth/guards/jwt.guard';
 import { RolesGuard } from 'src/auth/guards/role.guard';
 import { CreateTomadorDto } from './dto/create-tomador.dto';
+import { GetMyTomadoresQueryDto } from './dto/get-tomador.dto';
 import { TomadorService } from './tomador.service';
 
 @Controller('tomador')
@@ -55,11 +57,12 @@ export class TomadorController {
     return await this.tomadorService.create(createTomadorDto, contribuinteId);
   }
 
-  @Get()
+  @Get(':contribuinteId')
   @RoleDecorator(Role.ADMIN, Role.GESTOR, Role.CONTRIBUINTE)
   @HttpCode(HttpStatus.OK)
   async findAll(
-    @Query('contribuinteId', ParseIntPipe) contribuinteId: number,
+    @Param('contribuinteId', ParseIntPipe) contribuinteId: number,
+    @Query() query: GetMyTomadoresQueryDto,
     @Req() req,
   ) {
     const userRole = req.user.role;
@@ -73,6 +76,9 @@ export class TomadorController {
       }
     }
 
-    return await this.tomadorService.findAllByContribuinte(contribuinteId);
+    return await this.tomadorService.findAllByContribuinte(
+      contribuinteId,
+      query,
+    );
   }
 }
