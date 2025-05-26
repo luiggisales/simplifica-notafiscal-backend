@@ -40,22 +40,6 @@ export class TomadorService {
         );
       }
 
-      // Verifica se o email já está em uso por outro tomador do mesmo contribuinte (se fornecido)
-      if (createTomadorDto.email) {
-        const existingTomadorWithEmail = await prisma.tomador.findFirst({
-          where: {
-            email: createTomadorDto.email,
-            contribuinteId,
-          },
-        });
-
-        if (existingTomadorWithEmail) {
-          throw new BadRequestException(
-            'Email já está em uso por outro tomador deste contribuinte',
-          );
-        }
-      }
-
       try {
         // Cria o tomador
         const tomador = await prisma.tomador.create({
