@@ -4,6 +4,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
+import { CnpjModule } from './cnpj/cnpj.module';
 import { EmailQueueModule } from './email-queue/email-queue.module';
 import { ContribuinteModule } from './models/contribuinte/contribuinte.module';
 import { MunicipioModule } from './models/municipio/municipio.module';
@@ -37,6 +38,7 @@ import { RedisModule } from './redis/redis.module';
     RedisModule,
     PagamentoModule,
     PlanosModule,
+    CnpjModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService, NotificacaoScheduler],

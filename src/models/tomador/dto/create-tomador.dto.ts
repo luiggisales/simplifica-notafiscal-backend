@@ -54,10 +54,13 @@ export class CreateTomadorDto {
   @Matches(/^\d{5}-\d{3}$/, { message: 'CEP deve ter o formato 99999-999' })
   cep: string;
 
-  @IsString({ message: 'O código IBGE deve ser uma string' })
+  @ValidateIf((_, value) => value !== '')
+  @IsString({ message: 'Código IBGE deve ser uma string' })
+  @Length(7, 7, {
+    message: 'Código IBGE deve ter exatamente 7 caracteres',
+  })
   @IsOptional()
-  @Length(7, 7, { message: 'O código IBGE deve ter exatamente 7 caracteres' })
-  codigoIbge?: string; // Novo campo
+  codigoIbge?: string;
 
   @IsString({ message: 'UF é obrigatória' })
   @Length(2, 2, { message: 'UF deve ter exatamente 2 caracteres' })
