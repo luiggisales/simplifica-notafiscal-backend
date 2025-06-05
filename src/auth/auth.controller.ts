@@ -55,13 +55,17 @@ export class AuthController {
   async logout(
     @Req() request: Request,
     @Res({ passthrough: true }) res,
+    @Body()
+    body: { refreshToken?: string; deviceId?: string; accessToken?: string }, // Adiciona corpo da requisição
     @Headers('authorization') authHeader: string,
   ) {
     const deviceId =
+      body.deviceId ||
       request.signedCookies[process.env.COOKIE_DEVICE_ID as string];
     const refreshToken =
+      body.refreshToken ||
       request.signedCookies[process.env.COOKIE_REFRESH_TOKEN as string];
-    const accessToken = authHeader?.replace('Bearer ', '');
+    const accessToken = body.accessToken || authHeader?.replace('Bearer ', '');
 
     if (!refreshToken || !deviceId || !accessToken) {
       throw new UnauthorizedException(
@@ -100,9 +104,33 @@ export class AuthController {
     return this.authService.getAuthenticatedUser(token);
   }
 
-  @Get('/refresh-token')
+  @Post('/refresh-token')
   @UseGuards(RefreshTokenGuard)
-  async refreshToken(@Req() request: Request, @Res({ passthrough: true }) res) {
+  async refreshToken(
+    @Req() request: Request,
+    @Res({ passthrough: true }) res,
+    @Body() body: { refreshToken: string; deviceId: string },
+  ) {
+    const isMobile = request.headers['x-client-type'] === 'mobile';
+
+    if (isMobile) {
+      const { refreshToken, deviceId } = body;
+      console.log('Received body:', { refreshToken, deviceId }); // Log pra depuração
+
+      if (!refreshToken || !deviceId) {
+        throw new BadRequestException(
+          'Refresh Token e Device ID são obrigatórios para mobile.',
+        );
+      }
+
+      return this.authService.refreshToken(
+        request,
+        res,
+        refreshToken,
+        deviceId,
+      );
+    }
+
     const refreshToken =
       request.signedCookies[process.env.COOKIE_REFRESH_TOKEN as string];
     const deviceId =
@@ -110,7 +138,7 @@ export class AuthController {
 
     if (!refreshToken || !deviceId) {
       throw new BadRequestException(
-        'Refresh Token e Device ID são obrigatórios.',
+        'Refresh Token e Device ID são obrigatórios nos cookies.',
       );
     }
 

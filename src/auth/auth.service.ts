@@ -129,11 +129,13 @@ export class AuthService {
         status: HttpStatus.OK,
         message: 'Login efetuado com sucesso',
         data: {
-          id: usuario.id,
-          email: usuario.email,
-          e_contribuinte: usuario.e_contribuinte,
-          contribuinte: usuario.contribuinte ?? null,
-          role: usuario.role,
+          usuario: {
+            ...usuario,
+            contribuinte: {
+              ...usuario.contribuinte,
+              logo,
+            },
+          },
           token: accessToken,
           refreshToken: refreshToken,
         },
@@ -162,13 +164,13 @@ export class AuthService {
         status: HttpStatus.OK,
         message: 'Login efetuado com sucesso',
         data: {
-          id: usuario.id,
-          email: usuario.email,
-          contribuinte: {
-            ...usuario.contribuinte,
-            logo,
+          usuario: {
+            ...usuario,
+            contribuinte: {
+              ...usuario.contribuinte,
+              logo,
+            },
           },
-          role: usuario.role,
           token: accessToken,
         },
       };
@@ -315,10 +317,7 @@ export class AuthService {
       }
 
       return {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        e_contribuinte: user.e_contribuinte,
+        ...user,
         contribuinte: {
           ...user.contribuinte,
           logo,

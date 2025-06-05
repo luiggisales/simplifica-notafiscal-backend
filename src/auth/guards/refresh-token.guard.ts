@@ -19,11 +19,22 @@ export class RefreshTokenGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
 
-    const refreshToken =
-      request.signedCookies?.[process.env.COOKIE_REFRESH_TOKEN as string] ??
-      null;
-    const deviceId =
-      request.signedCookies?.[process.env.COOKIE_DEVICE_ID as string] ?? null;
+    const isMobile = request.headers['x-client-type'] === 'mobile';
+
+    let refreshToken: string | null = null;
+    let deviceId: string | null = null;
+
+    if (isMobile) {
+      // Garantir que o corpo da requisição seja acessível
+      refreshToken = request.body?.refreshToken || null;
+      deviceId = request.body?.deviceId || null;
+    } else {
+      refreshToken =
+        request.signedCookies?.[process.env.COOKIE_REFRESH_TOKEN as string] ??
+        null;
+      deviceId =
+        request.signedCookies?.[process.env.COOKIE_DEVICE_ID as string] ?? null;
+    }
 
     if (!refreshToken) {
       throw new UnauthorizedException('Refresh Token não fornecido.');
@@ -33,7 +44,7 @@ export class RefreshTokenGuard implements CanActivate {
       throw new UnauthorizedException('Device ID não fornecido.');
     }
 
-    // Verifica se o refresh token está na lista de tokens revogados
+    // Verifica se o token foi revogado
     const revokedToken = await this.prisma.revokedToken.findUnique({
       where: { token: refreshToken },
     });

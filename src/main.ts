@@ -91,6 +91,14 @@ async function bootstrap() {
   );
   app.setViewEngine('hbs');
 
+  // Habilitar parsing de JSON no corpo da requisição
+  app.use((req, res, next) => {
+    if (req.headers['content-type']?.includes('application/json')) {
+      req.body = JSON.parse(req.body || '{}');
+    }
+    next();
+  });
+
   await app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
   });
